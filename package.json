@@ -1,0 +1,1 @@
+{"name":"inside-syonan","private":true,"type":"module","scripts":{"build":"python3 scripts/build.py","dev":"node scripts/preview.mjs"}}
