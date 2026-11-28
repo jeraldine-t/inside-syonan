@@ -4,6 +4,7 @@ Run from the project root after running sculpt_heads.py. face_landmarks.json
 stores measured source-image pixel coordinates, so rebuilding the maps only
 requires Pillow, NumPy and SciPy.
 """
+import base64
 import json
 import math
 from pathlib import Path
@@ -38,12 +39,17 @@ def sample(portrait, x, y):
     ], axis=-1)
 
 
-def surface():
+def surface(name):
     js = (ASSETS / 'head-blender.js').read_text().strip()
     head = json.loads(js.removeprefix('export default ').removesuffix(';'))
+    deltas_js = (ASSETS / 'head-blends.js').read_text().strip()
+    deltas = json.loads(deltas_js.removeprefix('export default ').removesuffix(';'))
+    xz = np.frombuffer(base64.b64decode(deltas[name]), dtype='<i2').reshape(-1, 2) / 100000.
     uv = np.array(head['uv']).reshape(-1, 2)
     columns = np.sum(uv[:, 0] == 0)
-    xyz = np.array(head['position']).reshape(columns, -1, 3)
+    positions = np.array(head['position']).reshape(-1, 3)
+    positions[:, [0, 2]] += xz
+    xyz = positions.reshape(columns, -1, 3)
     uv = uv.reshape(*xyz.shape[:2], 2)
     # The neck shares V=0 with the lowest jaw ring. Only the jaw ring is
     # projected here; the face material extends the side-skin colour below it.
@@ -71,19 +77,29 @@ def expression_displacement(x, y, p):
     return dx, dy
 
 
-def bake(name, p, world_x, world_y):
+def bake(name, p, fitted, world_x, world_y):
     portrait = np.asarray(Image.open(FACES / f'{name}.jpg').convert('RGB'), dtype=np.float32)
     lx, ly, rx, ry, nose_x, nose_y, ml, myl, mr, myr = p['features']
     span = rx - lx
     eye_x, eye_y = (lx + rx) / 2, (ly + ry) / 2
-    lip_x, lip_y = (ml + mr) / 2, (myl + myr) / 2
     crown, chin = p['crown'], p['chin']
-    face_y = np.interp(world_y, [-.122, -.063, -.024, .012, .136],
-                       [chin, lip_y, nose_y, eye_y, crown])
-    center = np.interp(world_y, [-.122, -.063, -.024, .012, .136],
-                       [lip_x, lip_x, nose_x, eye_x, eye_x])
-    face_x = center + world_x * span / .064
-    face_y += world_x * (ry - ly) / .064
+    # Invert the measured model-to-image projection at all 468 facial landmarks.
+    # Each actor gets its own surface and calibration. Iris vertices are excluded
+    # because the ray-cast surface ends at the lids.
+    points = np.asarray(fitted['xyz'])[:468]
+    image_uv = np.asarray(fitted['uv_image'])[:468] * portrait.shape[1::-1]
+    projected = np.column_stack([points[:, 0], points[:, 1], np.ones(len(points))])
+    projection, *_ = np.linalg.lstsq(projected, image_uv, rcond=None)
+    face_x = world_x * projection[0, 0] + world_y * projection[1, 0] + projection[2, 0]
+    face_y = world_x * projection[0, 1] + world_y * projection[1, 1] + projection[2, 1]
+    # The landmark mesh terminates at the hairline and chin. Continue the
+    # registered projection into the cap and underside, keeping studio
+    # backdrop/garment pixels off the cranial poles.
+    top_y = .123
+    crown_source_y = top_y * projection[1, 1] + projection[2, 1]
+    face_y += (crown - crown_source_y) * smooth(world_y, .063, top_y)
+    chin_y = points[152, 1]
+    face_y = np.minimum(face_y, chin - 1 + 4 * smooth(chin_y - world_y, .002, .014))
 
     # Use skin outward from the mouth and below the eyes. Bounded patches
     # keep eyebrows, ears and the studio background off the side of the head.
@@ -128,7 +144,7 @@ def bake(name, p, world_x, world_y):
 
 
 if __name__ == '__main__':
-    positions = surface()
+    fit = json.loads((ROOT / 'model/fitted_portraits.json').read_text())
     landmarks = json.loads((ROOT / 'model/face_landmarks.json').read_text())
     for identity, points in landmarks.items():
-        bake(identity, points, *positions)
+        bake(identity, points, fit[identity], *surface(identity))

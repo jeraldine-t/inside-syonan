@@ -1,7 +1,7 @@
 """Rebuild the exhibit head in Blender metres, unwrap it and export the live mesh.
 Run blender -b -P model/sculpt_heads.py from the project directory.
 """
-import bpy, math, json
+import bpy, math, json, base64, struct
 from pathlib import Path
 from math import sin, cos, pi, exp, tanh
 from mathutils import Vector
@@ -24,6 +24,9 @@ for line in reference:
     elif fields[0]=='f':
         ref_faces.append([int(field.split('/')[0])-1 for field in fields[1:]])
 ref_tree=BVHTree.FromPolygons(ref_verts,ref_faces)
+people=json.loads(Path('model/fitted_portraits.json').read_text())
+person_tree={key:BVHTree.FromPolygons([Vector(v) for v in face['xyz'][:468]],ref_faces) for key,face in people.items()}
+offsets={key:[] for key in people}
 def smooth(value,lo,hi):
     k=max(0,min(1,(value-lo)/(hi-lo)))
     return k*k*(3-2*k)
@@ -63,14 +66,21 @@ for j,(y,width,depth,cz) in enumerate(neck):
         tendon=.0019*exp(-((abs(ang)-.85)/.16)**2)*exp(-((y+.156)/.039)**2)
         z+=tendon*max(0,c)
         yy=y+jaw_lift
+        local_offsets={key:(0,0) for key in people}
         if y>-.125 and y<.081 and c>-.13:
             normal=Vector((sin(ang),0,c))
             origin=Vector((0,yy,-.005))+normal*.25
             hit,_,_,_=ref_tree.ray_cast(origin,-normal,.25)
             if hit is not None:
                 w=(1-smooth(abs(ang),1.28,1.69))*smooth(yy,-.122,-.100)*(1-smooth(yy,.061,.082))
+                for key,tree in person_tree.items():
+                    fitted,_,_,_=tree.ray_cast(origin,-normal,.25)
+                    if fitted is not None:
+                        local_offsets[key]=((fitted.x-hit.x)*w,(fitted.z-hit.z)*w)
                 x+=(hit.x-x)*w
                 z+=(hit.z-z)*w
+        for key,(dx,dz) in local_offsets.items():
+            offsets[key].extend((round(dx*100000),round(dz*100000)))
         # Reserve less height above the hairline; the crown sits over the
         # cranial vault, leaving the jaw and mid-face dominant in silhouette.
         yy-=.013*smooth(y,.048,.136)
@@ -91,4 +101,6 @@ for i,v in enumerate(mesh.vertices):
     x,y,z=v.normal;out['normal'].extend(pack((x,z,-y)));out['uv'].extend(pack(uvs[i]))
 for p in mesh.polygons:out['index'].extend(p.vertices)
 Path('public/assets/head-blender.js').write_text('export default '+json.dumps(out,separators=(',',':'))+';\n')
+pack_offsets={key:base64.b64encode(struct.pack('<%dh'%len(values),*values)).decode() for key,values in offsets.items()}
+Path('public/assets/head-blends.js').write_text('export default '+json.dumps(pack_offsets,separators=(',',':'))+';\n')
 print('Exported Blender mesh',len(mesh.vertices),len(mesh.polygons),mesh.uv_layers.active.name)

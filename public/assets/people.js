@@ -1,5 +1,6 @@
 import * as T from './three.js';
 import headSculpt from './head-blender.js';
+import headFits from './head-blends.js';
 import {mergeGeometries} from './geometry-utils.js';
 
 // All dimensions are metres. The head faces local +Z and the two hand targets
@@ -152,10 +153,18 @@ export function makePerson(id,colors){
   }
   const skin=p.skin;
   const faceGeometry=new T.BufferGeometry();
-  faceGeometry.setAttribute('position',new T.Float32BufferAttribute(headSculpt.position,3));
-  faceGeometry.setAttribute('normal',new T.Float32BufferAttribute(headSculpt.normal,3));
+  const vertices=new Float32Array(headSculpt.position);
+  const deltas=atob(headFits[id]);
+  const bytes=Uint8Array.from(deltas,c=>c.charCodeAt(0));
+  const fit=new DataView(bytes.buffer);
+  for(let vertex=0;vertex<vertices.length/3;vertex++){
+    vertices[vertex*3]+=fit.getInt16(vertex*4,true)/100000;
+    vertices[vertex*3+2]+=fit.getInt16(vertex*4+2,true)/100000;
+  }
+  faceGeometry.setAttribute('position',new T.BufferAttribute(vertices,3));
   faceGeometry.setAttribute('uv',new T.Float32BufferAttribute(headSculpt.uv,2));
   faceGeometry.setIndex(headSculpt.index);
+  faceGeometry.computeVertexNormals();
   const map=imageTexture('-wrap');
   let expressionMap=imageTexture('-expression-wrap');
   const expressionWeight={value:0};

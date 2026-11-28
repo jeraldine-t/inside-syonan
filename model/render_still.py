@@ -1,5 +1,5 @@
 """Render the kampong fallback from the same GLB, camera and animated resident's opening pose."""
-import bpy, math, json, subprocess, sys
+import bpy, math, json, subprocess, sys, tempfile
 from mathutils import Vector
 from array import array
 from pathlib import Path
@@ -110,7 +110,7 @@ def add_part(part):
 for part in json.loads(subprocess.check_output(['node',str(here/'pose_still.mjs'),'1945' if late else '1942',place])):add_part(part)
 bpy.ops.object.camera_add(location=eye);cam=bpy.context.object
 cam.rotation_euler=(Vector(target)-cam.location).to_track_quat('-Z','Y').to_euler();cam.data.lens=17.5 if place=='shelter' else 23;cam.data.clip_start=.016
-s=bpy.context.scene;s.camera=cam;s.render.engine='CYCLES';s.cycles.samples=18;s.cycles.use_denoising=False
+s=bpy.context.scene;s.camera=cam;s.render.engine='CYCLES';s.cycles.samples=12;s.cycles.use_denoising=False
 w=bpy.data.worlds.new('Tropical daylight');w.use_nodes=True
 w.node_tree.nodes['Background'].inputs[0].default_value=(.86,.92,.94,1);w.node_tree.nodes['Background'].inputs[1].default_value=1.1;s.world=w
 def area(pos,target,size,power,color):
@@ -125,5 +125,14 @@ area((1.30,-4.22,2.58),(-.3,-3.55,1.02),2.2,73,(.81,.87,1))
 area((8.6,6.45,2.48),(9.6,9.63,.83),2.7,175,(1,.88,.70))
 bpy.ops.object.light_add(type='SUN',location=(2,2,8));bpy.context.object.rotation_euler=(math.radians(30),math.radians(14),math.radians(145));bpy.context.object.data.energy=1.8;bpy.context.object.data.angle=.07
 s.render.resolution_x=1100;s.render.resolution_y=780;s.render.resolution_percentage=100
-s.render.image_settings.file_format='JPEG';s.render.image_settings.quality=88;s.render.filepath=str(assets/(place+('-late.jpg' if late else '-still.jpg')))
-bpy.ops.render.render(write_still=True)
+output=assets/(place+('-late.jpg' if late else '-still.jpg'))
+with tempfile.TemporaryDirectory(prefix='syonan-still-') as work:
+    raw=Path(work)/'render.png'
+    s.render.image_settings.file_format='PNG';s.render.image_settings.color_mode='RGB'
+    s.render.filepath=str(raw)
+    bpy.ops.render.render(write_still=True)
+    # Edge-preserving denoising at native resolution keeps facial features
+    # legible while reducing the number of Cycles samples a fallback needs.
+    subprocess.run(['ffmpeg','-hide_banner','-loglevel','error','-y','-filter_threads','2','-i',str(raw),
+                    '-vf','nlmeans=s=5.5:p=3:r=11','-frames:v','1','-threads','2','-q:v','3',
+                    '-pix_fmt','yuvj420p',str(output)],check=True)
