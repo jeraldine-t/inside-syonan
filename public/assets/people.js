@@ -1,6 +1,5 @@
 import * as T from './three.js';
-import headSculpt from './head-blender.js';
-import headFits from './head-blends.js';
+import fittedHeads from './heads-fitted.js';
 import {mergeGeometries} from './geometry-utils.js';
 
 // All dimensions are metres. The head faces local +Z and the two hand targets
@@ -94,19 +93,14 @@ export function makePerson(id,colors){
       const apron=color===0xa3987e;
       const swatchU=.27+.089*Math.sin(x*14.+z*9.);
       const swatchV=.28+.12*Math.cos(y*4.4+x*6.);
-      if(zone===1 && parent===body){
-        // Roll the shirt around the side seam; the front is projected from
-        // collar to hem so buttons, print and creases remain continuous.
-        // Each row keeps its own cloth height around both shoulders. Sweeping
-        // V into a mid-shirt swatch here would fold the photographed collar
-        // back into the shoulder blades.
-        const front=T.MathUtils.smoothstep(z,-.04,.027);
-        const frontU=T.MathUtils.clamp(.5+x/.402,.065,.935);
-        const flankU=x<0?.18:.82;
-        const height=T.MathUtils.clamp((y-.736)/.508,.025,.994);
-        coords.push(T.MathUtils.lerp(flankU,frontU,front),height-(1-front)*.07);
-      }else if(zone===1){
-        coords.push(.29+.10*Math.sin(x*14.+z*17.),.63-.38*y);
+      if(zone===1){
+        // The photograph contains a collar, sleeves and a button placket. Only
+        // use its uninterrupted cloth here; the tailoring is actual geometry.
+        // Sides and sleeves have their own cut so the weave stays at scale.
+        const sleeve=parent!==body;
+        const u=.315+(sleeve?.70*x+.23*z:.38*x+.21*z);
+        const vv=sleeve?.16+.26*y:.17+.56*(y-.735);
+        coords.push(u,T.MathUtils.clamp(vv,.12,.50));
       }else{
         coords.push(swatchU,swatchV+(apron?.10:0));
       }
@@ -117,12 +111,42 @@ export function makePerson(id,colors){
   }
   const oval=(par,col,x,y,z,rx,ry,rz,rot=[0,0,0])=>part(par,new T.SphereGeometry(1,12,9),col,[x,y,z],[rx,ry,rz],rot);
   const shell=(par,col,rs,fl=0)=>part(par,profile(rs,fl),col);
-  const shirt=colors[0],lower=colors[1],seam=tint(shirt,.67),trim=tint(shirt,1.22);
-  const chest=p.shape;
-  shell(body,shirt,[[.732,.155,.108,-.003],[.746,.159,.111],[.777,.151,.105],[.864,.125,.086,-.005],[.92,.128,.083],[1.015,.144,.101,.01],[1.091,.16,.106,.014],[1.17,.182,.092],[1.205,.166,.084],[1.235,.118,.063],[1.247,.057,.052],[1.246,.034,.031,-.005]],.021);
-  // Keep the garment silhouette simple. Fine collar edges, buttonholes,
-  // stitching and folds come from the original garment image on the cloth.
-  for(const sign of [-1,1])oval(body,shirt,sign*.142,1.167,.002,.052,.053,.057);
+  const shirt=colors[0],lower=colors[1];
+  // Front and back rise separately onto the shoulders. The collar closes
+  // over the neck; it does not fill the neckline with stretched shirt pixels.
+  const torso=profile([[.732,.156,.106,-.004],[.743,.160,.109,-.004],
+    [.781,.150,.102,-.004],[.860,.130,.086,-.004],[.941,.137,.093],
+    [1.026,.154,.102,.010],[1.096,.166,.108,.012],[1.146,.178,.099,.006],
+    [1.183,.181,.086,-.001],[1.200,.171,.079,-.002],[1.215,.136,.069,-.005],
+    [1.231,.093,.060,-.008],[1.243,.058,.047,-.012],[1.245,.046,.037,-.014]],.008,48);
+  const torsoPos=torso.attributes.position;
+  for(let i=0;i<torsoPos.count;i++){
+    const x=torsoPos.getX(i),y=torsoPos.getY(i),z=torsoPos.getZ(i);
+    const opening=T.MathUtils.smoothstep(y,1.170,1.245)*T.MathUtils.smoothstep(z,-.025,.026);
+    torsoPos.setY(i,y-.030*opening*Math.exp(-x*x/.0016));
+  }
+  torso.computeVertexNormals();part(body,torso,shirt);
+  // Each lapel follows the cloth surface; its front point sits on the chest.
+  for(const side of [-1,1]){
+    const coords=[[.002,1.212,.027],[.044,1.242,-.010],[.054,1.239,-.033],
+      [.083,1.229,-.029],[.097,1.214,.030],[.071,1.183,.086],[.037,1.201,.058]];
+    if(id==='amina'||id==='lin'){
+      part(body,patch([[side*.001,1.214,.027],[side*.044,1.243,-.011],[side*.050,1.250,-.014],
+        [side*.031,1.233,.024],[side*.002,1.222,.032]], [0,1,2,0,2,3,0,3,4]),shirt);
+    }else{
+      part(body,patch(coords.map(([x,y,z])=>[side*x,y,z]),[0,1,6,1,2,3,1,3,4,1,4,6,4,5,6]),shirt);
+    }
+  }
+  // Low-relief front button band. Keep its plane at the front of each ring.
+  const band=[],strips=[];
+  for(const [y,z] of [[.75,.105],[.80,.098],[.86,.084],[.94,.095],[1.026,.114],[1.096,.122],[1.145,.107],[1.177,.090],[1.20,.057],[1.212,.031]]){
+    band.push([-.008,y,z],[.008,y,z]);
+    const j=band.length-2;if(j)strips.push(j-2,j-1,j+1,j-2,j+1,j);
+  }
+  part(body,patch(band,strips),shirt);
+  for(const [y,z] of [[.790,.105],[.900,.092],[1.013,.114],[1.122,.118],[1.183,.081]]){
+    oval(body,id==='resident'?0x816c49:0x8e846e,.002,y,z,.0048,.0048,.0022);
+  }
   if(!p.skirt)shell(body,lower,[[.664,.132,.081],[.706,.143,.092],[.754,.14,.084]],.015);
   const legs=[];
   for(const sign of [-1,1]){
@@ -153,47 +177,83 @@ export function makePerson(id,colors){
   }
   const skin=p.skin;
   const faceGeometry=new T.BufferGeometry();
-  const vertices=new Float32Array(headSculpt.position);
-  const deltas=atob(headFits[id]);
-  const bytes=Uint8Array.from(deltas,c=>c.charCodeAt(0));
-  const fit=new DataView(bytes.buffer);
-  for(let vertex=0;vertex<vertices.length/3;vertex++){
-    vertices[vertex*3]+=fit.getInt16(vertex*4,true)/100000;
-    vertices[vertex*3+2]+=fit.getInt16(vertex*4+2,true)/100000;
+  const fitted=fittedHeads[id];
+  function unpack(encoded,TypedArray){
+    const raw=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+    return new TypedArray(raw.buffer);
   }
+  const vertices=Float32Array.from(unpack(fitted.p,Int16Array),n=>n/100000);
   faceGeometry.setAttribute('position',new T.BufferAttribute(vertices,3));
-  faceGeometry.setAttribute('uv',new T.Float32BufferAttribute(headSculpt.uv,2));
-  faceGeometry.setIndex(headSculpt.index);
+  faceGeometry.setAttribute('uv',new T.Float32BufferAttribute(Float32Array.from(unpack(fitted.uv,Uint16Array),n=>n/65535),2));
+  faceGeometry.setAttribute('frontUV',new T.Float32BufferAttribute(Float32Array.from(unpack(fitted.front,Uint16Array),n=>n/65535),2));
+  faceGeometry.setAttribute('frontWeight',new T.Float32BufferAttribute(Float32Array.from(unpack(fitted.blend,Uint8Array),n=>n/255),1));
+  faceGeometry.setIndex(new T.BufferAttribute(unpack(fitted.i,Uint16Array),1));
   faceGeometry.computeVertexNormals();
+  // The six generated portraits include bare skin below the chin. Project
+  // that strip across both the turning neck and the fixed collar opening.
+  // Measurements are the projected centre and local height of landmark 152.
+  const chinBySubject={
+    resident:[.5333,.8649,-.1070], lin:[.5326,.8690,-.1086],
+    amina:[.5364,.8723,-.1025], ravi:[.5402,.8641,-.1025],
+    clara:[.5315,.8648,-.1043], passer:[.5501,.8682,-.1089]
+  };
+  const [chinU,chinV,chinHeight]=chinBySubject[id];
+  function registerThroat(geometry){
+    const pos=geometry.getAttribute('position'),coords=[],weights=[];
+    for(let i=0;i<pos.count;i++){
+      const x=pos.getX(i),y=pos.getY(i);
+      const depth=T.MathUtils.clamp((chinHeight-y)/.083,0,1);
+      const halfWidth=T.MathUtils.lerp(.137,.107,depth);
+      const offset=T.MathUtils.clamp(x/.050,-1,1)*halfWidth;
+      coords.push(chinU+offset,1-T.MathUtils.lerp(chinV+.001,.986,depth));
+      weights.push(T.MathUtils.smoothstep(chinHeight-y,-.002,.020));
+    }
+    geometry.setAttribute('throatUV',new T.Float32BufferAttribute(coords,2));
+    geometry.setAttribute('throatWeight',new T.Float32BufferAttribute(weights,1));
+  }
+  registerThroat(faceGeometry);
   const map=imageTexture('-wrap');
   let expressionMap=imageTexture('-expression-wrap');
+  const frontMap=imageTexture('');
+  let frontActive=imageTexture('-front-expression');
+  const frontAvailable={value:0};
   const expressionWeight={value:0};
   const faceMat=new T.MeshStandardMaterial({color:map?0xffffff:skin,map:map||null,roughness:.89});
   if(expressionMap){
     faceMat.onBeforeCompile=shader=>{
-      shader.vertexShader='varying float headY;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n headY=position.y;');
+      shader.vertexShader='attribute vec2 frontUV;attribute float frontWeight;varying vec2 faceUV;varying float faceWeight;attribute vec2 throatUV;attribute float throatWeight;varying vec2 neckUV;varying float neckWeight;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n neckUV=throatUV;neckWeight=throatWeight;faceUV=frontUV;faceWeight=frontWeight;');
+      shader.uniforms.frontMap={value:frontMap};
+      shader.uniforms.frontActive={value:frontActive};
+      shader.uniforms.frontAvailable=frontAvailable;
       shader.uniforms.expressionWeight=expressionWeight;
       shader.uniforms.expressionMap={value:expressionMap};
-      shader.fragmentShader='uniform sampler2D expressionMap;\nuniform float expressionWeight;\nvarying float headY;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+      shader.fragmentShader='uniform sampler2D frontMap;uniform sampler2D frontActive;uniform float frontAvailable;varying vec2 faceUV;varying float faceWeight;uniform sampler2D expressionMap;\nuniform float expressionWeight;\nvarying vec2 neckUV;varying float neckWeight;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
         vec4 neutralPortrait=texture2D(map,vMapUv);
         vec4 activePortrait=texture2D(expressionMap,vMapUv);
         vec4 pigment=mix(neutralPortrait,activePortrait,expressionWeight);
-        // Extend each subject's lateral cheek pigment down the continuous
-        // neck. Leave the photographed chin intact above the jaw.
-        float side=sin((vMapUv.x-.5)*6.283185);
-        vec3 leftTone=texture2D(map,vec2(.28,.38+.016*side)).rgb;
-        vec3 rightTone=texture2D(map,vec2(.72,.38+.016*side)).rgb;
-        vec3 complexion=mix(leftTone,rightTone,smoothstep(-.9,.9,side));
-        float neck=1.-smoothstep(-.131,-.098,headY);
-        float throatDistance=(headY+.128)/.016;
-        float underChin=1.-.13*exp(-throatDistance*throatDistance);
-        pigment.rgb=mix(pigment.rgb,complexion*underChin,neck);
+        vec4 facial=mix(texture2D(frontMap,faceUV),texture2D(frontActive,faceUV),expressionWeight);
+        pigment=mix(pigment,facial,faceWeight*frontAvailable);
+        vec3 throat=texture2D(frontMap,neckUV).rgb;
+        pigment.rgb=mix(pigment.rgb,throat,neckWeight*frontAvailable);
         diffuseColor*=pigment;
-      `);
+      `).replace('#include <lights_fragment_end>','#include <lights_fragment_end>\n reflectedLight.indirectDiffuse+=.18*diffuseColor.rgb;');
     };
   }
   const mask=new T.Mesh(faceGeometry,faceMat);mask.name=id+'_portrait';mask.userData.portrait=id;mask.castShadow=true;mask.receiveShadow=true;head.add(mask);
   ownedG.push(faceGeometry);ownedM.push(faceMat);
+  // This insert stays inside the garment as the head turns. Use the same
+  // portrait and material across the join, including the room's bounce light.
+  const collarSkin=profile([[1.175,.067,.055,-.009],[1.193,.060,.048,-.012],
+    [1.207,.051,.040,-.014],[1.222,.046,.036,-.014],[1.238,.043,.034,-.014]]);
+  collarSkin.translate(0,-headPivot.position.y,-headPivot.position.z);
+  const collarCount=collarSkin.getAttribute('position').count;
+  collarSkin.setAttribute('frontUV',new T.Float32BufferAttribute(new Float32Array(collarCount*2),2));
+  collarSkin.setAttribute('frontWeight',new T.Float32BufferAttribute(new Float32Array(collarCount),1));
+  registerThroat(collarSkin);
+  const neckline=new T.Mesh(collarSkin,faceMat);
+  neckline.position.copy(headPivot.position);neckline.userData.portrait=id;
+  neckline.name=id+'_neckline';neckline.castShadow=true;neckline.receiveShadow=true;
+  body.add(neckline);ownedG.push(collarSkin);
   if(p.style==='bun' || p.style==='braid'){
     oval(head,p.hair,0,-.003,-.098,.053,.045,.043);
     for(let i=0;i<3&&p.style==='braid';i++)oval(head,p.hair,(i%2-.5)*.009,-.048-i*.03,-.09,.027-i*.004,.028,.023);
@@ -201,9 +261,14 @@ export function makePerson(id,colors){
   if(p.style==='clip')oval(head,p.hair,0,-.057,-.084,.064,.067,.031);
   const limbs=[-1,1].map(sign=>{
     const upper=new T.Group(),fore=new T.Group(),hand=new T.Group();body.add(upper,fore,hand);
-    shell(upper,shirt,[[-.02,.043,.046],[.07,.051,.053],[.22,.052,.052],[.54,.048,.045],[.79,.044,.043],[1.0,.042,.042]],.039);
-    shell(upper,trim,[[.85,.044,.043],[.99,.043,.043],[1.01,.041,.041]],.024);
-    shell(fore,p.skin,[[-.035,.032,.029],[.03,.035,.034],[.13,.037,.035],[.30,.039,.035],[.56,.033,.03],[.83,.023,.023],[1.03,.019,.022]],.005);
+    // The sleeve cap is closed and inserted into the shoulder; the hem
+    // overlaps bare upper arm, which carries through the hinged elbow.
+    shell(upper,shirt,[[-.219,.001,.001],[-.207,.019,.017],[-.170,.037,.035],
+      [-.097,.050,.049],[.006,.058,.056],[.143,.059,.059],[.33,.055,.057],
+      [.56,.050,.052],[.713,.047,.047],[.748,.047,.048],[.758,.043,.044]],.012);
+    shell(upper,p.skin,[[.69,.035,.036],[.76,.041,.039],[.84,.040,.038],
+      [.94,.037,.035],[1.00,.034,.031],[1.045,.026,.026],[1.07,.016,.019]]);
+    shell(fore,p.skin,[[-.077,.025,.026],[-.035,.032,.029],[.03,.035,.034],[.13,.037,.035],[.30,.039,.035],[.56,.033,.03],[.83,.023,.023],[1.03,.019,.022]],.005);
     oval(hand,p.skin,0,0,0,.026,.030,.018);
     for(let i=0;i<4;i++)oval(hand,p.skin,(i-1.5)*.012,-.026-(i===1?.006:0),.008,.0066,.022-i*.001,.008,[.28,0,(1.5-i)*.065]);
     oval(hand,p.skin,-sign*.022,-.006,.012,.009,.023,.01,[.18,0,-sign*.55]);
@@ -216,7 +281,7 @@ export function makePerson(id,colors){
   const diff=new T.Vector3();
   function aim(part,a,b){diff.subVectors(b,a);const length=diff.length();part.position.copy(a);part.scale.y=length;part.quaternion.setFromUnitVectors(up,diff.multiplyScalar(1/(length||1)));}
   function arm(index,elbow,wrist){
-    const limb=limbs[index];aim(limb.upper,v(limb.sign*.155,1.177,.007),elbow);aim(limb.fore,elbow,wrist);
+    const limb=limbs[index];aim(limb.upper,v(limb.sign*.152,1.170,.002),elbow);aim(limb.fore,elbow,wrist);
     limb.hand.position.copy(wrist);limb.hand.rotation.set(-.18,limb.sign*.19,limb.sign*.12);
   }
   arm(0,v(-.17,.99,.02),v(-.15,.81,.08));arm(1,v(.17,.99,.02),v(.15,.81,.08));
@@ -231,6 +296,8 @@ export function makePerson(id,colors){
   actor.visible=loads.length===0;
   const ready=Promise.all(loads).then(()=>{
     clothingReady.value=loaded.has('-shirt')?1:0;
+    frontAvailable.value=loaded.has('')?1:0;
+    if(!loaded.has('-front-expression'))frontActive=frontMap;
     if(map&&!loaded.has('-wrap')){
       faceMat.map=null;faceMat.color.setHex(skin);
       faceMat.onBeforeCompile=()=>{};faceMat.needsUpdate=true;

@@ -68,4 +68,4 @@ The main exhibit opens a two-way GPT-Live WebRTC session with the visitor's micr
 
 ## Character faces
 
-Six original ImageGen portraits provide the cast’s facial textures. The eyes, nose, lips, ears, chin and crown were aligned to measured landmarks on a Blender mesh that continues from the jaw down beneath the shirt collar. Each expression is derived from the same character’s portrait. The images depict the fictional cast.
+Six original ImageGen portraits provide the cast’s facial textures. Each character’s 468 measured facial landmarks form the front of the head. Blender joins this surface to the scalp and neck. Each facial triangle samples the corresponding part of the original portrait, preserving the positions of the eyes, nose and mouth as the visitor changes viewpoint. Each expression is derived from the same character’s portrait. The images depict the fictional cast.

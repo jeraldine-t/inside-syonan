@@ -59,7 +59,34 @@ def face_neck_tone(md,mat,tex,part):
     nodes=mat.node_tree.nodes;link=mat.node_tree.links.new
     colors=nodes.new('ShaderNodeVertexColor');colors.layer_name='Throat'
     blend=nodes.new('ShaderNodeMixRGB');link(colors.outputs['Alpha'],blend.inputs[0])
-    link(tex.outputs['Color'],blend.inputs[1]);link(colors.outputs['Color'],blend.inputs[2])
+    complexion=tex.outputs['Color']
+    if 'frontUV' in part:
+        layer=md.uv_layers.new(name='Facial landmarks')
+        uv=part['frontUV']
+        layer.data.foreach_set('uv',[value for loop in md.loops for value in uv[loop.vertex_index*2:loop.vertex_index*2+2]])
+        base_uv=nodes.new('ShaderNodeUVMap');base_uv.uv_map='UVMap';link(base_uv.outputs['UV'],tex.inputs['Vector'])
+        front=nodes.new('ShaderNodeTexImage');front.image=bpy.data.images.load(str(assets/part['frontImage']),check_existing=True)
+        front_uv=nodes.new('ShaderNodeUVMap');front_uv.uv_map=layer.name;link(front_uv.outputs['UV'],front.inputs['Vector'])
+        weights=md.attributes.new(name='Face coverage',type='FLOAT',domain='POINT')
+        weights.data.foreach_set('value',part['frontWeight'])
+        coverage=nodes.new('ShaderNodeAttribute');coverage.attribute_name=weights.name
+        portrait=nodes.new('ShaderNodeMixRGB');link(coverage.outputs['Fac'],portrait.inputs[0])
+        link(complexion,portrait.inputs[1]);link(front.outputs['Color'],portrait.inputs[2])
+        complexion=portrait.outputs[0]
+        if 'throatUV' in part:
+            lower=md.uv_layers.new(name='Throat photograph')
+            uv=part['throatUV']
+            lower.data.foreach_set('uv',[value for loop in md.loops for value in uv[loop.vertex_index*2:loop.vertex_index*2+2]])
+            throat=nodes.new('ShaderNodeTexImage');throat.image=front.image
+            throat_uv=nodes.new('ShaderNodeUVMap');throat_uv.uv_map=lower.name;link(throat_uv.outputs['UV'],throat.inputs['Vector'])
+            weights=md.attributes.new(name='Throat coverage',type='FLOAT',domain='POINT')
+            weights.data.foreach_set('value',part['throatWeight'])
+            coverage=nodes.new('ShaderNodeAttribute');coverage.attribute_name=weights.name
+            extension=nodes.new('ShaderNodeMixRGB');link(coverage.outputs['Fac'],extension.inputs[0])
+            link(complexion,extension.inputs[1]);link(throat.outputs['Color'],extension.inputs[2])
+            link(extension.outputs[0],nodes.get('Principled BSDF').inputs['Base Color'])
+            return
+    link(complexion,blend.inputs[1]);link(colors.outputs['Color'],blend.inputs[2])
     link(blend.outputs[0],nodes.get('Principled BSDF').inputs['Base Color'])
 def add_cloth(md,base,part):
     layer=md.uv_layers.new(name='Tailor UV')

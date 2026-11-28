@@ -1,3 +1,3 @@
 The canonical_face_model.obj reference mesh is from MediaPipe, copyright the MediaPipe Authors, distributed under Apache License 2.0. See MediaPipe-LICENSE.txt.
 Source: https://github.com/google-ai-edge/mediapipe/blob/master/mediapipe/modules/face_geometry/data/canonical_face_model.obj
-The exhibit's wrapped Blender head fits its facial surface to this reference. The cranium, ears, neck, UVs and character textures were created for Inside Syonan.
+The exhibit uses the reference's triangle connectivity with facial positions measured from its six original character portraits. Blender stitches each resulting face to the surrounding head. The cranium, ears, neck, UVs and character textures were created for Inside Syonan.

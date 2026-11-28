@@ -79,6 +79,14 @@ def expression_displacement(x, y, p):
 
 def bake(name, p, fitted, world_x, world_y):
     portrait = np.asarray(Image.open(FACES / f'{name}.jpg').convert('RGB'), dtype=np.float32)
+    # The native triangulated face uses the original ImageGen camera UVs.
+    # Generate its expression in that same source texture space so eyes and
+    # lips retain their registered positions as the material blends.
+    image_y, image_x = np.indices(portrait.shape[:2], dtype=np.float32)
+    dx, dy = expression_displacement(image_x, image_y, p)
+    expressive_front = sample(portrait, image_x + dx, image_y + dy)
+    Image.fromarray(expressive_front.clip(0, 255).astype(np.uint8)).save(
+        FACES / f'{name}-front-expression.jpg', quality=97, subsampling=0)
     lx, ly, rx, ry, nose_x, nose_y, ml, myl, mr, myr = p['features']
     span = rx - lx
     eye_x, eye_y = (lx + rx) / 2, (ly + ry) / 2

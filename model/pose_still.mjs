@@ -55,6 +55,15 @@ world.traverseVisible(obj=>{
     if(obj.userData.expression>.55)part.expression=true;
     part.image=obj.userData.portrait?'faces/'+obj.userData.portrait+(part.expression?'-expression':'')+'-wrap.jpg':'ration-card.jpg';
     part.uv=Array.from(obj.geometry.getAttribute('uv').array);
+    if(obj.userData.portrait && obj.geometry.hasAttribute('frontUV')){
+      part.frontUV=Array.from(obj.geometry.getAttribute('frontUV').array);
+      part.frontWeight=Array.from(obj.geometry.getAttribute('frontWeight').array);
+      if(obj.geometry.hasAttribute('throatUV')){
+        part.throatUV=Array.from(obj.geometry.getAttribute('throatUV').array);
+        part.throatWeight=Array.from(obj.geometry.getAttribute('throatWeight').array);
+      }
+      part.frontImage='faces/'+obj.userData.portrait+(part.expression?'-front-expression':'')+'.jpg';
+    }
   }
   result.push(part);
 });
