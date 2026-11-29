@@ -1,15 +1,21 @@
+import {mountPhotoVisit,pictureFor} from './photo-visit.js';
+import {speaker} from './characters.js';
+import {createCardLedger} from './ration-card.js';
 const $ = id => document.getElementById(id);
 const objects = {jar:'Rice jar',bowl:'Rice bowl',note:'Ten-dollar note',flask:'Milk flask'};
-const places = {bedroom:'Bedroom',kitchen:'Kitchen',lane:'Kampong lane',school:'School'};
+const places = {bedroom:'Bedroom',kitchen:'Kitchen',lane:'Kampong lane',school:'School',market:'Provisions row',garden:'Garden path',newyear:'Chinese New Year'};
 const neighbors = {lin:'Lin Mei',amina:'Amina',ravi:'Ravi',clara:'Clara'};
-const actions = {bedroom:'bedroom',kitchen:'kitchen',door:'lane',school:'school',home:'kitchen',card:null};
-let scene, guide, selected, mealTimer;
-let place = 'bedroom', pendingMeal = false, homeSupper = false, stillZoom = 1;
+const actions = {bedroom:'bedroom',kitchen:'kitchen',door:'lane',school:'school',market:'market',garden:'garden',home:'kitchen',newyear:'newyear',card:null};
+let visit, guide, selected, mealTimer, character=null, patrolView=false, renderedMeal=false;
+let place = 'bedroom', pendingMeal = false, homeSupper = false;
 const nextActions = {
   bedroom:['kitchen','Go to the kitchen'],
   kitchen:['door','Open the front door'],
   lane:['school','Walk to school'],
-  school:['home','Take me home']
+  school:['home','Take me home'],
+  market:['garden','Follow the garden path'],
+  garden:['school','School via the garden path'],
+  newyear:['home','Back to 1942–45']
 };
 const zoomActions = {
   'zoom-in':'Closer view', 'zoom-out':'Wider view', 'zoom-reset':'Default view'
@@ -49,7 +55,7 @@ function advanceDemo() {
 }
 function runDemo(visual = false) {
   if (!demoPage || !['connecting','ready','blocked','failed'].includes(demoState)) return;
-  if (!(scene || fallback) || (!visual && !demoAudioReady) || document.hidden) return;
+  if (!visit || (!visual && !demoAudioReady) || document.hidden) return;
   demoHasVoice = !visual;
   setDemoState(visual ? 'visual-only' : 'running');
   $('demo-start').hidden = true;$('demo-visual').hidden = true;
@@ -63,7 +69,7 @@ function cancelDemo() {
   if (!demoPage || ['cancelled','complete'].includes(demoState)) return;
   setDemoState('cancelled');
   autoStartPending = false;guideAttempt++;
-  clearTimeout(demoTimer);scene?.stopTravel?.();
+  clearTimeout(demoTimer);
   guide?.end();$('hear').hidden = true;$('end').hidden = true;$('talk').hidden = false;
   $('end').textContent = 'End voice';
   $('voice-state').textContent = 'Explore freely or start the AI guide.';
@@ -80,11 +86,12 @@ if (demoPage) {
     if (e.target === $('scene') && /^(Key[WASD]|Arrow|Home|Enter)/.test(e.code)) cancelDemo();
   },true);
 }
-let fallback = false, heldCard = false;
+let heldCard=false,epilogueUnlocked=false;
+const ledger=createCardLedger();
 let mealRunning = false, revealed = false, activeCaption = '', soundCaption = '', roomMuted = false;
 let year = 1942, guideActive = false, guideSpeaking = false, audioUnlocked = false;
-let currentCue = null, shelterView = false;
-let rainStrength = 0, rainRequested = false, fallbackWeatherTimer;
+let currentCue = null, shelterView = false, flaskInside=false;
+let rainStrength = 0, rainRequested = false, weatherTimer;
 const mealAudio = new Audio('/sounds/kitchen.mp3');
 const rain = new Audio('/sounds/eaves.mp3');
 rain.loop = true;
@@ -95,15 +102,16 @@ $('reduce').checked = motion.matches;
 const cues = {
   threshold:{label:'[A wooden latch lifts. Footsteps cross the threshold.]',volume:.42},
   slates:{label:'[Chalk moves across a slate.]',volume:.38},
-  warning:{label:'[A quiet air-raid warning sounds.]',volume:.25}
+  footsteps:{label:'[Bootsteps approach from another lane.]',volume:.34},
+  warning:{label:'[Aircraft rumble overhead. An air-raid warning rises.]',volume:.25}
 };
 function warningControl() {
   const playing = currentCue?.name === 'warning';
   const button = $('warning');
-  button.disabled = guideActive || roomMuted;
+  button.disabled = roomMuted;
   button.setAttribute('aria-pressed',String(playing));
   button.textContent = playing ? 'Stop warning' : 'Play quiet air-raid warning';
-  button.title = guideActive ? 'End the conversation to hear this sound.' : roomMuted ? 'Unmute room sounds to hear this sound.' : '';
+  button.title = roomMuted ? 'Unmute room sounds to hear this sound.' : '';
 }
 function stopCue() {
   if (!currentCue) return;
@@ -117,9 +125,9 @@ function stopCue() {
 function playCue(name) {
   stopCue();
   if (!audioUnlocked || roomMuted || document.hidden || !Object.hasOwn(cues,name)) return;
-  if (name === 'warning' && (guideActive || $('warning').hidden || $('focus-info').hidden)) return;
+  if (name === 'warning' && ($('warning').hidden || $('focus-info').hidden)) return;
   const {label,volume} = cues[name];
-  const audio = new Audio('/sounds/'+name+'.mp3');
+  const audio = new Audio(name==='warning'?'/sounds/air-raid-memory.wav':'/sounds/'+name+(name==='footsteps'?'.wav':'.mp3'));
   audio.volume = volume * (guideActive ? (guideSpeaking ? .10 : .35) : 1);
   const cue = {name,label,audio};
   currentCue = cue;
@@ -157,7 +165,7 @@ function setWeather(strength) {
   const next = Math.min(1,Math.max(0,Number(strength) || 0));
   if (next === rainStrength) return;
   rainStrength = next;
-  if (fallback) $('viewport').style.setProperty('--rain-tone',String(next * .15));
+  $('viewport').style.setProperty('--rain-tone',String(next * .15));
   mixRain();
 }
 function mixAudio() {
@@ -209,13 +217,27 @@ function describe(title, date = '') {
   $('object-date').hidden = !date;
   $('meal').hidden = true;
   $('shelter').hidden = true;
+  $('flask-inside').hidden=true;
   $('warning').hidden = true;
-  shelterView = false;
+  shelterView = false;flaskInside=false;
   $('shelter').textContent = 'Look under the table';
   $('sound-status').textContent = '';
 }
 function updateNextAction() {
   $('next-action').textContent = place === 'kitchen' && homeSupper ? 'Show the meal' : nextActions[place][1];
+}
+let desiredPicture, pendingPicture;
+function refreshPicture(keepView=false) {
+  if (!visit) return Promise.resolve(false);
+  const state=pictureFor({place,year,homeSupper,shelter:shelterView,flaskInside,meal:renderedMeal,patrol:patrolView,character});
+  if (desiredPicture===state) return pendingPicture;
+  desiredPicture=state;
+  pendingPicture=visit.show(state,{keepView}).then(ok=>{
+    if(ok)$('scene-state').hidden=true;
+    else if(desiredPicture===state){desiredPicture=undefined;$('scene-state').textContent='Scene could not load. Choose a stop to try again.';$('scene-state').hidden=false;}
+    syncPanorama();return ok;
+  });
+  return pendingPicture;
 }
 function showPlace(id) {
   if (!Object.hasOwn(places,id)) return;
@@ -224,7 +246,10 @@ function showPlace(id) {
   if (id !== 'kitchen') homeSupper = false;
   updateNextAction();
   $('place-name').textContent = places[id];
-  const visitingNeighbours = id === 'lane' || id === 'school';
+  $('room-year').textContent=id==='newyear'?'1946':String(Math.round(year));
+  if(id==='newyear')$('year-state').textContent='2 February 1946 · Postwar epilogue';
+  else paintYearState();
+  const visitingNeighbours = ['lane','school','garden','market','kitchen'].includes(id);
   $('object-toggle').textContent = visitingNeighbours ? 'People & objects' : 'Objects';
   $('inspect-heading').textContent = visitingNeighbours ? 'Look closer' : 'Inspect an object';
   document.querySelectorAll('[data-person]').forEach(button => {button.hidden = button.dataset.in !== id;});
@@ -233,11 +258,8 @@ function showPlace(id) {
     if (currentCue?.name === 'warning') stopCue();
   }
   $('viewport').dataset.place = id;
-  if (fallback) {
-    $('viewport').classList.remove('shelter-still');
-    $('viewport').style.backgroundImage = "url('/assets/" + id + "-still.jpg')";
-    $('held-card').hidden = !heldCard;
-  }
+  paintCard();
+  refreshPicture();
 }
 function arrived(action) {
   $('viewport').dataset.arrived = action;
@@ -247,10 +269,18 @@ function arrived(action) {
       guide?.demoCue?.(stop);
     }
   } else guide?.arrival?.(action);
+  if(action==='newyear'){
+    $('year-transition').textContent='1946';
+    if(!$('reduce').checked)$('year-transition').animate([{opacity:0},{opacity:1,offset:.26},{opacity:0}],{duration:600});
+    describe('Chinese New Year · 2 February 1946','Postwar epilogue');
+    $('sound-status').textContent='This household has a little chicken to share. Food was still scarce across Singapore.';
+  }
   if (action === 'school') playCue('slates');
+  if (action === 'market' && Math.round(year) === 1942 && !demoPlaying() && $('ambience').checked) playCue('footsteps');
   if (action === 'home') {
     homeSupper = true;updateNextAction();
-    if (fallback) $('viewport').style.backgroundImage = "url('/assets/home-still.jpg')";
+    $('place-name').textContent = 'Home for supper';
+    refreshPicture();
     guide?.location?.('home');
     playSupper();
   }
@@ -261,7 +291,7 @@ function arrived(action) {
 }
 function completeAction(action) {
   if (!Object.hasOwn(actions,action)) return;
-  if (action !== 'card') {homeSupper = false;updateNextAction();}
+  if (action !== 'card') {leaveCharacter(false);homeSupper=false;shelterView=false;flaskInside=false;renderedMeal=false;patrolView=false;updateNextAction();}
   stopCue();stopSupper();
   $('viewport').dataset.lastAction = action;
   if (action !== 'kitchen') pendingMeal = false;
@@ -274,51 +304,129 @@ function completeAction(action) {
     guide?.location?.('card');
     if (demoPlaying() && demoHasVoice) guide?.demoCue?.('card');
     describe('Household ration card','In your hand');
-    $('held-card').hidden = !fallback;
+    paintCard();
+    refreshPicture();
   } else {
     $('focus-info').hidden = true;
-    if (fallback) {showPlace(actions[action]);arrived(action);}
+    showPlace(actions[action]);arrived(action);
   }
 
 }
+function syncPanorama(){
+  const active=visit?.isPanorama()===true;
+  $('panorama-toggle').setAttribute('aria-pressed',String(active));
+  $('panorama-toggle').textContent=active?'Front view':'360° view';
+}
+async function turnView(amount,toggle=false){
+  if(toggle&&visit.isPanorama())await visit.panorama(false);
+  else if(amount)await visit.turn(amount);
+  else await visit.panorama();
+  syncPanorama();
+}
+const lookTurns={'look-left':-90,'look-right':90,'look-behind':180,'look-around':0};
+const details={
+ 'bed':['bedroom',.37,.59,'Woven sleeping mat'],
+ shutters:['bedroom',.23,.34,'Timber shutters'],
+ bicycle:['lane',.88,.57,'Bicycle by the lane'],
+ laundry:['lane',.61,.40,'Laundry under the eaves'],
+ slate:['school',.54,.72,'Hand slate'],
+ chalkboard:['school',.54,.31,'Classroom chalkboard'],
+ cassava:['garden',.79,.58,'Cassava leaves'],
+ hopscotch:['garden',.47,.79,'Chalk hopscotch squares'],
+ basket:['market',.40,.84,'Provisions basket']
+};
+function inspectDetail(key){
+  const detail=details[key];if(!detail)return false;
+  const [room,x,y,label]=detail;
+  if(room!==place)completeAction(room==='lane'?'door':room);
+  describe(label);
+  refreshPicture().then(()=>{if(place===room){visit.at(x,y,1.65);syncPanorama();}});
+  return true;
+}
 function route(action) {
+  if(Object.hasOwn(lookTurns,action)){turnView(lookTurns[action]);return true;}
+  if(action==='show-meal'){if(place==='newyear')return route('chicken');showMeal();return true;}
+  if(action==='flask-inside'){openFlask();return true;}
+  if(action==='stamp-card')return stampCard();
+  if(action==='newyear'){
+    if(!epilogueUnlocked){setYear(1945);}
+    completeAction('newyear');return true;
+  }
+  if(action==='chicken'){
+    if(place!=='newyear')route('newyear');
+    describe('A little kampong chicken','2 February 1946');
+    $('sound-status').textContent='A special dish for this fictional family, not a sign that shortages had ended.';
+    refreshPicture().then(()=>{if(place==='newyear'){visit.focusAt('chicken');syncPanorama();}});
+    return true;
+  }
+  if(action==='shelter'){openAirRaid();return true;}
+  if(action==='guide'){leaveCharacter();return true;}
+  if(action.startsWith('talk:'))return talkTo(action.slice(5));
+  if(action.startsWith('detail:'))return inspectDetail(action.slice(7));
+  if(action.startsWith('inspect:')){const id=action.slice(8);if(!Object.hasOwn(objects,id))return false;select(id,true,true);return true;}
+  if(action==='patrol'){
+    if(Math.round(year)!==1942)return false;
+    closeMenus();hideHint();
+    if(place!=='market')completeAction('market');
+    leaveCharacter(false);patrolView=true;refreshPicture().then(()=>{if(patrolView)visit.at(.76,.48,1.64);syncPanorama();});
+    describe('Patrol down the provisions lane','1942');return true;
+  }
   if (Object.hasOwn(zoomActions,action)) {
-    if (!fallback && !scene?.action(action)) return false;
-    if (fallback) {
-      if (action === 'zoom-reset') stillZoom = 1;
-      else stillZoom = Math.max(1,Math.min(2,stillZoom + (action === 'zoom-in' ? .2 : -.2)));
-      $('viewport').style.setProperty('--still-zoom',String(stillZoom));
-    }
+    visit?.zoomBy(action === 'zoom-reset' ? 0 : action === 'zoom-in' ? .20 : -.20);
     $('zoom-status').textContent = zoomActions[action];
     return true;
   }
   if (!Object.hasOwn(actions,action)) return false;
-  if (!scene && !fallback) return false;
-  if (fallback) {
-    completeAction(action);
-    return true;
-  }
-  return scene.action(action);
+  completeAction(action);return true;
 }
-function select(id,fromVoice = false) {
+function select(id,fromVoice = false,focusView = !fromVoice) {
   if (!Object.hasOwn(objects,id)) return;
   if (id !== 'bowl' && mealRunning) stopMeal(false);
   if (id !== 'bowl') pendingMeal = false;
   stopCue();
   selected = id;
-  scene?.focus(id);
   hideHint();closeMenus();
   describe(objects[id],id === 'flask' ? 'Katong · Before the fall, early 1942' : '');
   $('meal').hidden = id !== 'bowl' || mealRunning;
-  $('shelter').hidden = id !== 'flask' || (!fallback && !scene?.peekShelter);
+  $('shelter').hidden = id !== 'flask';
+  $('flask-inside').hidden=id!=='flask';
+  $('flask-inside').textContent='Look inside the flask';
   $('warning').hidden = id !== 'flask';
   warningControl();
   $('sound-status').textContent = id === 'bowl' && revealed ? 'Rice with finely chopped tapioca.' : '';
   document.querySelectorAll('[data-id]').forEach(b => b.setAttribute('aria-pressed',String(b.dataset.id === id)));
-  if (fallback) showPlace('kitchen');
+  if(place!=='kitchen') {leaveCharacter(false);homeSupper=false;renderedMeal=false;showPlace('kitchen');}
+  if(id==='note'&&Math.round(year)<1944){
+    $('sound-status').textContent='Notes on the table are visible in the 1944 and 1945 views.';
+  }
+  const ready=refreshPicture();
+  if(focusView)ready.then(()=>{if(selected===id){visit.focusAt(id);syncPanorama();}});
   if (!fromVoice) guide?.inspect(id);
 }
+function paintSpeaker(){
+  const p=speaker(character);
+  $('speaker-badge').hidden=!p;
+  $('speaker-name').textContent=p?.name||'';
+  $('talk-label').textContent=p?'Talk to '+p.name.replace(/^The /,'the '):'Start AI guide';
+  $('talk').setAttribute('aria-label',$('talk-label').textContent);
+}
+function leaveCharacter(update=true){
+  if(!character)return;
+  character=null;guide?.character(null);paintSpeaker();
+  if(update)refreshPicture();
+}
+function talkTo(id){
+  const p=speaker(id);if(!p)return false;
+  if(!p.where.includes(place))return false;
+  if(id==='householder'&&place==='kitchen'){homeSupper=true;renderedMeal=false;updateNextAction();}
+  character=id;paintSpeaker();hideHint();closeMenus();
+  visit.panorama(false);syncPanorama();
+  refreshPicture();
+  if(guideActive){guide?.character(id,true);return true;}
+  beginGuide(false);return true;
+}
 function meet(id) {
+  if(speaker(id)){talkTo(id);return;}
   if (!Object.hasOwn(neighbors,id)) return;
   if (mealRunning) stopMeal(false);
   stopCue();closeMenus();hideHint();describe(neighbors[id]);
@@ -347,7 +455,7 @@ function stopMeal(show) {
   clearInterval(mealTimer);
   mealRunning = false; mealAudio.pause(); mealAudio.currentTime = 0;
   soundCaption = ''; caption();
-  if (show) {revealed = true; scene?.setMeal(true);}
+  if (show) {revealed = true;renderedMeal=true;homeSupper=true;visit.panorama(false);updateNextAction();refreshPicture();}
   $('skip').hidden = true; $('kitchen-mute').hidden = true;
   $('meal').hidden = selected !== 'bowl';
   $('meal').textContent = revealed ? 'Show the meal again' : 'Show the meal';
@@ -362,9 +470,10 @@ function showMeal() {
     if (!route('kitchen')) pendingMeal = false;
     return;
   }
-  stopSupper();select('bowl',true);
-  if ($('reduce').checked) {stopMeal(true);return;}
-  scene?.setMeal(false); revealed = false; mealRunning = true;
+  stopSupper();renderedMeal=false;homeSupper=true;select('bowl',true);
+  refreshPicture();
+  if ($('reduce').checked || roomMuted) {stopMeal(true);return;}
+  revealed = false; mealRunning = true;
   $('skip').hidden = false; $('kitchen-mute').hidden = false; $('meal').hidden = true;
   $('sound-status').textContent = 'Preparing the meal…';
   mealAudio.currentTime = 0; mixAudio();
@@ -372,41 +481,95 @@ function showMeal() {
   const tick = () => {
     const pos = mealAudio.currentTime;
     soundCaption = pos < 1.84 ? '[Chopping on a board]' : pos < 4.30 ? '[Water simmers]' : '[Bowl touches the table]';
-    if (pos >= 4.30 && !revealed) {revealed = true;scene?.setMeal(true);}
+    if (pos >= 4.30 && !revealed) {revealed = true;renderedMeal=true;homeSupper=true;visit.panorama(false);updateNextAction();refreshPicture();$('sound-status').textContent='Finished dish: rice with finely chopped tapioca.';}
     caption();
   };
   tick(); mealTimer = setInterval(tick,40);
 }
 mealAudio.addEventListener('ended', () => stopMeal(true));
 $('warning').onclick = () => {
-  if (guideActive || roomMuted || $('warning').hidden || $('focus-info').hidden) return;
+  if (roomMuted || $('warning').hidden || $('focus-info').hidden) return;
   if (currentCue?.name === 'warning') stopCue();
   else playCue('warning');
 };
-$('shelter').onclick = () => {
-  if (fallback) {
-    shelterView = !shelterView;
-    $('viewport').classList.toggle('shelter-still',shelterView);
-    $('viewport').style.backgroundImage = "url('/assets/"+(shelterView ? 'shelter-still' : 'kitchen-still')+".jpg')";
-  } else if (shelterView) {
-    scene?.focus('flask');
-    shelterView = false;
-  } else {
-    if (!scene?.peekShelter || scene.peekShelter() === false) return;
-    shelterView = true;
+function openFlask(){
+  if(flaskInside){
+    flaskInside=false;refreshPicture();$('flask-inside').textContent='Look inside the flask';return;
   }
-  $('shelter').textContent = shelterView ? 'Return to the flask' : 'Look under the table';
+  const wasShelter=shelterView;
+  if(place!=='kitchen')completeAction('kitchen');
+  leaveCharacter(false);select('flask',true,false);shelterView=wasShelter;
+  flaskInside=true;visit.panorama(false);refreshPicture();
+  $('flask-inside').textContent='Close the flask';
+  $('sound-status').textContent='One drop left in this imagined view. The oral history does not record the amount of milk.';
+  guide?.inspect('flask');
+}
+$('flask-inside').onclick=openFlask;
+function openAirRaid(){
+  unlockAudio();
+  if(place!=='kitchen')completeAction('kitchen');
+  leaveCharacter(false);select('flask',true,false);shelterView=true;visit.panorama(false);refreshPicture();
+  $('shelter').textContent='Return to the flask';
+  if(audioUnlocked&&!roomMuted)playCue('warning');
+}
+$('shelter').onclick = () => {
+  if(!shelterView){openAirRaid();return;}
+  shelterView=false;flaskInside=false;stopCue();refreshPicture();$('shelter').textContent='Look under the table';
 };
+$('memory-toggle').onclick=()=>openAirRaid();
+$('panorama-toggle').onclick=()=>turnView(0,true);
+$('speaker-return').onclick=()=>leaveCharacter();
 $('meal').onclick = showMeal;
 $('skip').onclick = () => stopMeal(true);
 $('captions').onchange = caption;
 function syncMotion() {
-  scene?.setReducedMotion($('reduce').checked);
+  visit?.setReduced($('reduce').checked);
   if ($('reduce').checked && mealRunning) stopMeal(true);
 }
 $('reduce').onchange = syncMotion;
 motion.addEventListener('change',e => {$('reduce').checked = e.matches; syncMotion();});
+function paintCard(){
+  const card=$('held-card');
+  card.hidden=!heldCard||place==='newyear';
+  if(card.hidden)return;
+  const current=Math.round(year), left=ledger.count(current);
+  card.setAttribute('data-remaining',String(left));
+  $('card-date').textContent=current+' · Example card';
+  $('card-balance').textContent=left===0?'No spaces left':left===1?'Last space left':left+' spaces left';
+  for(const [i,cell] of [...$('card-entries').children].entries()){
+    cell.textContent=i<4-left?'✕':'';
+    cell.dataset.used=String(i<4-left);
+  }
+  const b=$('card-stamp');
+  b.textContent=place==='market'?(left===0?'Card fully marked':'Stamp one space'):'Go to provisions';
+  b.disabled=place==='market'&&left===0;
+  guide?.card?.(current,left,false);
+}
+function stampCard(){
+  if(!heldCard){completeAction('card');}
+  if(place!=='market'){
+    $('sound-status').textContent='Take the card to the provisions counter to have it marked.';
+    return false;
+  }
+  const {marked,left}=ledger.stamp(Math.round(year));
+  paintCard();
+  if(marked){
+    const cell=$('card-entries').children[3-left];
+    if(!$('reduce').checked)cell.animate([{transform:'scale(1.18)',opacity:.45},{transform:'scale(1)',opacity:1}],{duration:175});
+    guide?.card?.(Math.round(year),left,true);
+  }
+  return marked;
+}
+$('card-stamp').onclick=()=>place==='market'?stampCard():route('market');
+$('card-stow').onclick=()=>{
+  heldCard=false;delete $('viewport').dataset.heldCard;$('held-card').hidden=true;
+};
+function paintYearState(){
+  const current=Math.round(year);
+  $('year-state').textContent={1942:'1942 · Early occupation',1943:'1943 · Rations stretched',1944:'1944 · Supplies shrink',1945:'1945 · Near the end of occupation'}[current];
+}
 function setYear(value) {
+  if(place==='newyear')completeAction('kitchen');
   const previous = Math.round(year);
   year = Math.max(1942,Math.min(1945,Number(value)));
   const current = Math.round(year);
@@ -416,13 +579,31 @@ function setYear(value) {
   const date = current === 1942 ? '1942, after the fall in February' : current === 1945 ? '1945, the Occupation ends in September' : String(current);
   $('timeline').setAttribute('aria-valuetext',date);
   document.querySelectorAll('[data-year]').forEach(b => b.setAttribute('aria-current',String(Number(b.dataset.year) === current)));
-  scene?.setYear(year);
-  if ($('viewport').classList.contains('still-view')) {
-    $('viewport').style.setProperty('--late-opacity', String((year-1942)/3));
+  if(previous!==current){
+    if(place==='kitchen'||place==='market'){visit?.panorama(false);renderedMeal=false;homeSupper=false;updateNextAction();$('place-name').textContent=places[place];}
+    patrolView=false;
+    const film=$('year-transition');
+    film.textContent=String(current);
+    if(!$('reduce').checked)film.animate([{opacity:0,transform:'scale(.97)'},{opacity:1,offset:.32},{opacity:0,transform:'scale(1.025)'}],{duration:560,easing:'ease-out'});
   }
+  $('patrol-route').hidden=current!==1942;
+  paintYearState();paintCard();
+  epilogueUnlocked=epilogueUnlocked||current===1945;
+  $('newyear-unlock').textContent=epilogueUnlocked?'1946 · Chinese New Year':'Unlock 1946 bonus';
+  $('newyear-unlock').title=epilogueUnlocked?'Open the postwar epilogue':'Reach 1945 to unlock the postwar epilogue';
+  refreshPicture(true);
+  if(current!==1942 && currentCue?.name==='footsteps')stopCue();
   if (previous !== current) guide?.year?.(current);
   mixAudio();
 }
+$('newyear-unlock').onclick=()=>{
+  if(!epilogueUnlocked){
+    setYear(1945);
+    $('newyear-unlock').focus();
+    return;
+  }
+  if(place==='newyear')route('home');else route('newyear');
+};
 $('timeline').oninput = e => {hideHint();closeMenus();setYear(e.target.value);};
 document.querySelectorAll('[data-year]').forEach(b => b.onclick = () => {hideHint();closeMenus();setYear(b.dataset.year);});
 $('object-toggle').onclick = () => toggleMenu('objects','object-toggle');
@@ -435,55 +616,33 @@ $('next-action').onclick = () => {
 document.querySelectorAll('[data-zoom]').forEach(b => b.onclick = () => route(b.dataset.zoom));
 document.querySelectorAll('[data-action]').forEach(b => b.onclick = () => route(b.dataset.action));
 $('scene').addEventListener('pointerdown',() => {hideHint();closeMenus();});
-document.querySelectorAll('[data-step]').forEach(b => b.onclick = () => {stopCue();scene?.move(b.dataset.step);});
-$('scene').addEventListener('keydown',e => {if (['KeyW','KeyA','KeyS','KeyD','Home'].includes(e.code)) stopCue();});
-document.querySelectorAll('[data-look]').forEach(b => b.onclick = () => scene?.lookBy(Number(b.dataset.look)*.19,0));
-document.querySelectorAll('[data-person]').forEach(b => b.onclick = () => {
-  if (fallback) meet(b.dataset.person); else scene?.inspectNeighbor(b.dataset.person);
-});
+document.querySelectorAll('[data-look]').forEach(b => b.onclick=()=>turnView(-Number(b.dataset.look)*90));
+document.querySelectorAll('[data-person]').forEach(b => b.onclick = () => meet(b.dataset.person));
 document.querySelectorAll('[data-id]').forEach(b => b.onclick = () => select(b.dataset.id));
-$('dismiss').onclick = () => {stopCue();$('focus-info').hidden = true;if (mealRunning) stopMeal(false);};
+$('dismiss').onclick = () => {stopCue();$('focus-info').hidden = true;if (mealRunning) stopMeal(false);if(shelterView||flaskInside){shelterView=false;flaskInside=false;refreshPicture();}};
 $('settings').onclick = () => {closeMenus();$('prefs').showModal();};
 document.querySelectorAll('dialog .close').forEach(b => b.onclick = () => b.closest('dialog').close());
 document.addEventListener('keydown',e => {if (e.key === 'Escape') closeMenus();});
-setYear(1942);showPlace('bedroom');
-function sceneFailed() {
-  if (fallback) return;
-  fallback = true;
-  import('/assets/weather.js').then(({rainAt,weatherClock}) => {
-    const sample = () => {if (!document.hidden) setWeather(rainAt(weatherClock()));};
-    sample();
-    fallbackWeatherTimer = setInterval(sample,250);
-  }).catch(() => setWeather(0));
-  $('viewport').classList.add('still-view');
-  $('still-world').hidden = false;
-  $('next-action').disabled = false;
-  $('route-toggle').disabled = false;
-  $('object-toggle').disabled = false;
-  showPlace(place);
-  $('viewport').style.setProperty('--late-opacity', String((year-1942)/3));
-  $('scene-state').textContent = '2D view · Use Go to… to travel.';
-  $('scene-state').hidden = false; $('aim').hidden = true;
-  $('travel-toggle').textContent = 'Zoom'; $('travel-heading').textContent = 'Zoom';
-  closeMenus();runDemo();
-}
-import('/scene.js').then(async ({mountScene}) => {
-  scene = await mountScene($('scene'),{onInspect:id => select(id),onNeighbor:meet,onPlace:showPlace,onAction:completeAction,onArrive:arrived,onWeather:setWeather,onError:sceneFailed});
-  if (scene) {
-    $('scene-state').hidden = true; $('aim').hidden = false;
-    $('next-action').disabled = false; $('route-toggle').disabled = false; $('object-toggle').disabled = false;
-    scene.setReducedMotion($('reduce').checked);
-    scene.setYear(year);
-    if (selected && !$('focus-info').hidden) scene.focus(selected);
-    if (revealed) scene.setMeal(true);
-    runDemo();
-  }
-}).catch(sceneFailed);
+visit=mountPhotoVisit($('scene'),{onPoint({type,key}){
+  if(demoPlaying())cancelDemo();
+  hideHint();closeMenus();
+  if(type==='route')route(key);
+  else if(type==='person')meet(key);
+  else if(key==='chicken')route('chicken');
+  else select(key);
+}});
+$('next-action').disabled=false;$('route-toggle').disabled=false;$('object-toggle').disabled=false;
+syncMotion();setYear(1942);showPlace('bedroom');
+import('/assets/weather.js').then(({rainAt,weatherClock})=>{
+  const sample=()=>{if(!document.hidden)setWeather(rainAt(weatherClock()));};
+  sample();weatherTimer=setInterval(sample,250);
+}).catch(()=>setWeather(0));
+runDemo();
 const descriptions = {idle:'Speak freely. Interrupt at any time.',connecting:'Connecting…',listening:'Listening',speaking:'Speaking · you can interrupt',error:'Voice unavailable. You can still move and explore.'};
 function status(state,detail) {
   guideSpeaking = state === 'speaking';
   guideActive = ['connecting','listening','speaking','playback-blocked'].includes(state);
-  if ((guideActive && currentCue?.name === 'warning') || !guideActive) stopCue();
+  if (!guideActive && currentCue?.name !== 'warning') stopCue();
   if (guideSpeaking && currentCue) currentCue.audio.volume = cues[currentCue.name].volume * .10;
   $('talk').hidden = guideActive; $('end').hidden = !guideActive;
   $('hear').hidden = state !== 'playback-blocked';
@@ -508,15 +667,23 @@ function status(state,detail) {
   }
   mixAudio();
 }
+const languagePicker=$('guide-language');
+try {const saved=localStorage.getItem('syonan-guide-language');if(Array.from(languagePicker.options).some(o=>o.value===saved))languagePicker.value=saved;} catch {}
+languagePicker.addEventListener('change',()=>{
+  try{localStorage.setItem('syonan-guide-language',languagePicker.value);}catch{}
+  guide?.setLanguage(languagePicker.value);
+});
 const guideReady = import('/voice.js').then(({createGuide}) => {
   guide = createGuide({
     onStatus:status, onCaption:text => {activeCaption = text || '';caption();},
-    onFocus:id => select(id,true),onAction:route,
+    onFocus:(id,zoom)=>select(id,true,zoom===true),onAction:route,
     onMealOffer:() => {select('bowl',true);$('sound-status').textContent = 'Say yes or tap Show the meal.';},
     onMeal:showMeal,onSpeechStart:() => {if (demoPlaying()) cancelDemo();pendingMeal = false;stopCue();stopSupper();activeCaption = '';if (mealRunning) stopMeal(false);caption();}
   });
+  guide.setLanguage(languagePicker.value);
   guide.year?.(Math.round(year));
   guide.location?.(place);
+  if(character)guide.character(character);
   if (heldCard) guide.location?.('card');
 }).catch(() => {status('error');});
 async function beginGuide(automatic) {
@@ -540,6 +707,7 @@ async function beginGuide(automatic) {
       return;
     }
   }
+  if(!narratedDemo)guide.character(character);
   try {await guide.start(narratedDemo ? {demo:true} : undefined);} catch {if (attempt === guideAttempt) status('error');}
 }
 $('talk').onclick = () => beginGuide(false);
@@ -567,6 +735,6 @@ document.addEventListener('visibilitychange',() => {
   else if (!document.hidden && demoState === 'ready') runDemo();
 });
 window.addEventListener('pagehide',event => {
-  if (!event.persisted) clearInterval(fallbackWeatherTimer);
+  if (!event.persisted) clearInterval(weatherTimer);
   audioUnlocked = false;endGuide();rain.pause();
 });

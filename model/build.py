@@ -259,10 +259,19 @@ for px,col in [(.92,'cream'),(1.49,'greenlight')]:box('Drying linen',(px,-5.46,1
 # It is a composite, not a portrait of a named historic school.
 for j in range(29):box('School floor',(9.25,6.15+j*.17,-.105),(5.84,.165,.07),'teak')
 for px in (6.35,12.15):
-    box('School sill',(px,8.52,.49),(.11,4.9,1.16),'woven')
+    if px==12.15:
+        for midpoint,length in ((6.75,1.35),(9.76,2.55)):
+            box('School sill',(px,midpoint,.49),(.11,length,1.16),'woven')
+        for py in (7.40,8.48):
+            box('School garden doorway jamb',(px,py,1.23),(.13,.10,2.67),'teak')
+        box('School garden doorway head',(px,7.94,2.33),(.14,1.17,.13),'teak')
+        for j in range(7):box('School garden ramp',(12.07+j*.095,7.94,-.105),(.091,1.04,.064),'teak')
+    else:
+        box('School sill',(px,8.52,.49),(.11,4.9,1.16),'woven')
     box('School upper rail',(px,8.52,2.54),(.11,4.9,.29),'woven')
     for py in (6.08,7.3,8.5,9.72,10.93):box('School post',(px,py,1.32),(.10,.12,2.9),'teak')
     for py in (6.74,8.0,9.1,10.25):
+        if px==12.15 and py==8.0:continue
         for n in range(5):box('School shutter',(px,py,1.24+n*.21),(.12,1.0,.07),'greenlight')
 box('School back wall',(9.25,10.99,1.28),(5.87,.13,2.85),'woven')
 for px in (7.44,11.03):box('School front panels',(px,6.08,.84),(2.13,.11,1.83),'woven')

@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {makeNeighbourhood} from '../public/assets/neighbourhood.js';
+import {Scene} from '../public/assets/three.js';
+const world=new Scene();let sounds=0;
+const district=makeNeighbourhood(world,()=>sounds++);
+for(let i=0;i<36;i++)district.step(.033,15.2,-2.38,1942);
+const patrol=[];
+world.traverse(o=>{if(o.name.startsWith('Foot patrol '))patrol.push(o);});
+assert.equal(patrol.length,4);assert.equal(patrol.filter(p=>p.visible).length,4);
+assert.equal(sounds,1);
+const x=patrol[0].position.x;
+for(let i=0;i<36;i++)district.step(.033,15.2,-2.38,1942);
+assert.ok(patrol[0].position.x < x-.5);
+assert.equal(sounds,1);
+district.step(.05,15.2,-2.38,1944);
+assert.equal(patrol.filter(p=>p.visible).length,0);
+district.dispose();
+console.log('Four distinct patrol figures traverse the lane, with one synced sound cue in 1942.');

@@ -40,6 +40,13 @@ export function makeHousehold(world) {
   }
   const resident=person('resident',[0x6e8272,0x655955]);
   const passer=person('passer',[0x9c8870,0x53625c]);
+  const supperKids=[['ravi',[0x9c9079,0x5d5e53]],['clara',[0x849080,0x70574d]]].map(([id,colors],i)=>{
+    const p=makePerson(id,colors,{child:true,plainUniform:true});
+    group.add(p.actor);cast.push(p);
+    p.actor.name='Supper child '+(i+1);p.actor.scale.setScalar(i?.72:.64);
+    p.actor.visible=false;
+    return p;
+  });
   passer.actor.scale.setScalar(.96);
   // These are fictional neighbours in a shared composite scene. Identity comes
   // from their exhibit descriptions, never from a face, garment or activity.
@@ -79,6 +86,7 @@ export function makeHousehold(world) {
     for(const [id,person] of Object.entries(byID)){
       const selected=id===attentionID?notice:0;
       person.expression(Math.max(cues[id],selected));
+      person.faceMotion(time,(id==='passer'?glance*.55:Math.max(cues[id],selected)*.35));
       if(selected>.001 && attentionPoint){
         person.actor.updateMatrixWorld(true);
         const head=person.head.getWorldPosition(new T.Vector3());
@@ -101,18 +109,18 @@ export function makeHousehold(world) {
     const turn=smooth(local,seconds+.12,half-.12);
     person.actor.rotation.y=Math.atan2(bx-ax,bz-az)+Math.PI*((returning?1:0)+turn);
     person.actor.position.set(mix(ax,bx,progress),ground+.012*effort*Math.cos(2*gait),mix(az,bz,progress));
-    person.legs(gait,.36*effort);
+    person.walk(gait/TAU,effort,1);
     person.body.rotation.z=.029*effort*Math.sin(gait);
     return Math.sin(gait)*effort;
   }
   function chores(time,year){
     const phase=.5+.5*Math.sin(laneClock*.85),sway=Math.sin(laneClock*.85);
     // Two baskets meet at the lane bench. The two neighbors work opposite one another.
-    const basketStep=errand(lin,laneClock+3,2.24,-6.12,3.39,-6.12,3.4,4.0,-.11);
-    lin.actor.rotation.y-=.28*glance;
+    lin.actor.position.set(3.10+.18*phase,-.11,-6.05);
+    lin.actor.rotation.y=.47-.28*glance;
     lin.head.rotation.y=.20+sway*.11-1.04*glance;
     lin.head.rotation.x=.12-.20*glance;
-    lin.body.rotation.x=.085+.065*phase+.02*basketStep;
+    lin.body.rotation.x=.10+.065*phase;
     let hand=setArm(lin,1,[.18,.99,.11],[.11,.86+.07*phase,.26]);
     basket.position.copy(hand);basket.position.y-=.09;
     setArm(lin,0,[-.21,.98,.10],[-.14,.83+.06*phase,.23]);
@@ -188,13 +196,35 @@ export function makeHousehold(world) {
     basin.position.set(1.37+chore*.10*slide,.695+chore*.025*slide,-.30-chore*.035*slide);
     ripple.visible=wet>.035;
     ripple.scale.setScalar(.025+.128*((time*.92)%1));
-    const stride=errand(passer,time+4,-2.48,-4.75,6.62,-4.75,12,2,-.105);
-    passer.body.rotation.x=.037;
-    for(let k=0;k<2;k++){
-      const side=k?1:-1,swing=side*stride;
-      passer.arm(k,V(side*.18,.965,swing*.065),V(side*.17,.805,swing*.11));
-    }
+    // One continuous out-and-back walk. Easing is reserved for the turns;
+    // stride phase follows distance so the feet do not slide along the lane.
+    const period=24, speed=.68, distance=4.6;
+    const clock=(time+3.6)%period, back=clock>=period*.5, local=clock%(period*.5);
+    const travel=Math.min(distance,Math.max(0,(local-.34)*speed));
+    const to=back?distance-travel:travel;
+    const turn=smooth(local,7.10,8.35);
+    passer.actor.position.set(-1.20+to,-.105,-5.05+.028*Math.sin(to*1.76));
+    passer.actor.rotation.y=(back?-1:1)*Math.PI*.5+(back?1:-1)*Math.PI*turn;
+    const walking=smooth(local,.22,.66)*(1-smooth(local,6.83,7.24));
+    passer.walk((back?distance:0)/.86+travel/.86,walking,.86);
+    passer.head.rotation.y=(back?-.24:.24)*smooth(local,6.55,7.15)*(1-smooth(local,7.5,8.25));
+    passer.head.rotation.x=-.025+.018*Math.sin(travel*4.7);
     chores(time,year);expressions(time);
+    for(let i=0;i<supperKids.length;i++){
+      const child=supperKids[i];
+      child.actor.visible=chopping;
+      if(!chopping)continue;
+      const phase=.5+.5*Math.sin(time*(i?.78:.91)+i*2.3);
+      child.actor.position.set(i?1.71:1.55,-.012,i?-.98:.96);
+      child.actor.rotation.y=i?-1.02:-2.2;
+      child.body.rotation.z=(i?1:-1)*.049*phase;
+      child.body.rotation.x=.045+.035*phase;
+      child.head.rotation.y=(i?.24:-.26)*phase;
+      child.head.rotation.x=.21+.06*phase;
+      child.faceMotion(time+i*.83,.067);
+      child.arm(0,V(-.17,.94,.035),V(-.12,.79+.036*phase,.112));
+      child.arm(1,V(.17,.94,.035),V(.11,.79+.036*phase,.112));
+    }
     cutter.visible=knifeGrip.visible=chopping;
     if(chopping){
       // Return to the same preparation board. The wrist, grip and blade move

@@ -10,12 +10,18 @@ frames={
     'bedroom':((.10,-5.42,1.43),(-1.30,-3.62,.86)),
     'kitchen':((-.08,-1.79,1.46),(.02,.07,.98)),
     'lane':((.68,4.58,1.37),(3.74,5.75,1.08)),
+    'market':((15.20,2.38,1.37),(16.57,2.11,1.10)),
+    'garden':((17.93,8.83,1.40),(16.30,7.84,.70)),
     'school':((9.26,6.58,1.41),(9.27,10.61,1.27)),
     'shelter':((-.17,-.70,.28),(.37,.31,.21)),
     'home':((-1.49,-.54,1.34),(-.62,.14,.986))
 }
 place=next((name for name in frames if name in sys.argv),'kitchen')
+qa='--qa' in sys.argv
+tick=sys.argv[sys.argv.index('--qa')+1] if qa else '.22'
 eye,target=frames[place]
+if qa and place=='lane':eye,target=((3.05,4.07,1.10),(.98,5.03,.81))
+if qa and '--face' in sys.argv and place=='lane':eye,target=((4.60,5.61,1.37),(4.11,6.06,1.29))
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=str(assets/'kitchen.glb'))
 for ob in bpy.context.scene.objects:
@@ -84,7 +90,15 @@ def face_neck_tone(md,mat,tex,part):
             coverage=nodes.new('ShaderNodeAttribute');coverage.attribute_name=weights.name
             extension=nodes.new('ShaderNodeMixRGB');link(coverage.outputs['Fac'],extension.inputs[0])
             link(complexion,extension.inputs[1]);link(throat.outputs['Color'],extension.inputs[2])
-            link(extension.outputs[0],nodes.get('Principled BSDF').inputs['Base Color'])
+            out=extension.outputs[0]
+            if part.get('neckPigment'):
+                weights=md.attributes.new(name='Sealed skin at collar',type='FLOAT',domain='POINT')
+                weights.data.foreach_set('value',[(.40+.60*w)*(1-smooth(-.170,-.124,y)) for y,w in zip(part['headY'],part['throatWeight'])])
+                amount=nodes.new('ShaderNodeAttribute');amount.attribute_name=weights.name
+                seal=nodes.new('ShaderNodeMixRGB');link(amount.outputs['Fac'],seal.inputs[0])
+                link(out,seal.inputs[1]);seal.inputs[2].default_value=(*part['neckPigment'],1)
+                out=seal.outputs[0]
+            link(out,nodes.get('Principled BSDF').inputs['Base Color'])
             return
     link(complexion,blend.inputs[1]);link(colors.outputs['Color'],blend.inputs[2])
     link(blend.outputs[0],nodes.get('Principled BSDF').inputs['Base Color'])
@@ -134,10 +148,11 @@ def add_part(part):
     md.materials.append(mat)
     if 'garmentImage' in part:add_cloth(md,mat,part)
     for f in md.polygons:f.use_smooth=True
-for part in json.loads(subprocess.check_output(['node',str(here/'pose_still.mjs'),'1945' if late else '1942',place])):add_part(part)
+for part in json.loads(subprocess.check_output(['node',str(here/'pose_still.mjs'),'1945' if late else '1942',place,tick,'1.25'])):add_part(part)
 bpy.ops.object.camera_add(location=eye);cam=bpy.context.object
 cam.rotation_euler=(Vector(target)-cam.location).to_track_quat('-Z','Y').to_euler();cam.data.lens=17.5 if place=='shelter' else 23;cam.data.clip_start=.016
 s=bpy.context.scene;s.camera=cam;s.render.engine='CYCLES';s.cycles.samples=12;s.cycles.use_denoising=False
+if place in ('market','garden'):s.cycles.samples=9;s.render.resolution_percentage=82
 w=bpy.data.worlds.new('Tropical daylight');w.use_nodes=True
 w.node_tree.nodes['Background'].inputs[0].default_value=(.86,.92,.94,1);w.node_tree.nodes['Background'].inputs[1].default_value=1.1;s.world=w
 def area(pos,target,size,power,color):
@@ -156,6 +171,8 @@ area((8.6,6.45,2.48),(9.6,9.63,.83),2.7,175,(1,.88,.70))
 bpy.ops.object.light_add(type='SUN',location=(2,2,8));bpy.context.object.rotation_euler=(math.radians(30),math.radians(14),math.radians(145));bpy.context.object.data.energy=1.8;bpy.context.object.data.angle=.07
 s.render.resolution_x=1100;s.render.resolution_y=780;s.render.resolution_percentage=100
 output=assets/(place+('-late.jpg' if late else '-still.jpg'))
+if qa:
+    output=Path(sys.argv[sys.argv.index('--qa')+2]);s.render.resolution_percentage=57;s.cycles.samples=9
 with tempfile.TemporaryDirectory(prefix='syonan-still-') as work:
     raw=Path(work)/'render.png'
     s.render.image_settings.file_format='PNG';s.render.image_settings.color_mode='RGB'

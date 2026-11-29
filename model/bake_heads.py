@@ -57,7 +57,7 @@ def surface(name):
     xyz = xyz[begin:]
     nx, ny = xyz.shape[1] - 1, xyz.shape[0] - 1
     grid = [(1 - down) * ny, u * nx]
-    return tuple(map_coordinates(xyz[:, :, i], grid, order=1, mode='nearest') for i in (0, 1))
+    return tuple(map_coordinates(xyz[:, :, i], grid, order=1, mode='nearest') for i in (0, 1, 2))
 
 
 def expression_displacement(x, y, p):
@@ -77,7 +77,43 @@ def expression_displacement(x, y, p):
     return dx, dy
 
 
-def bake(name, p, fitted, world_x, world_y):
+# Registered eye height, crown height and horizontal nose/ear positions
+# measured on a common 399 x 266 inspection viewport for each contact sheet.
+VIEWS = {
+    'passer':   [(8,  92, 100,28), (393,308,100,27)],
+    'resident': [(10, 87, 105,34), (392,309,103,35)],
+    'lin':      [(6,  80, 107,39), (390,310,103,40)],
+    'amina':    [(9,  87, 105,34), (390,311,103,34)],
+    'ravi':     [(10, 88, 118,36), (391,310,116,35)],
+    'clara':    [(6,  78, 105,32), (391,312,105,34)],
+}
+
+def profile_reprojection(name, points, world_y, world_z, atlas):
+    img = np.asarray(Image.open(ROOT/'model/reference/multiview'/f'{name}.jpg').convert('RGB'), dtype=np.float32)
+    sy, sx = img.shape[:2]
+    eye = float(np.mean(points[[33,133,362,263],1]))
+    nose_z = float(points[4,2])
+    flattened = np.zeros_like(atlas); support = np.zeros_like(world_y)
+    for index,(nose,ear,eye_px,crown) in enumerate(VIEWS[name]):
+        px = (ear + (world_z-.006)*(nose-ear)/(nose_z-.006))*sx/399
+        py = (eye_px+(world_y-eye)*(crown-eye_px)/(.131-eye))*sy/266
+        rgba = sample(img, px, py)
+        high,low = np.max(rgba,axis=-1),np.min(rgba,axis=-1)
+        mean = np.mean(rgba,axis=-1)
+        mask = np.maximum(smooth(high-low,5,15),1-smooth(mean,53,94))
+        # Protect pose overlaps and grey silhouette fringes. Keep the original
+        # nape transition at collar height and retain the registered front.
+        mask *= smooth(world_y,-.176,-.144)
+        mask *= smooth(px,5,19)*(1-smooth(px,sx-19,sx-5))
+        mask *= smooth(py,6,25)*(1-smooth(py,sy-55,sy-27))
+        mask *= (angle < 0) if index == 0 else (angle >= 0)
+        weight = mask*smooth(side,.79,1.38)*(1-smooth(side,2.12,2.63))
+        # Subtle warm undertone to match the original studio light.
+        rgba=np.clip(rgba*np.array([1.026,1.004,.988]),0,255)
+        flattened += rgba*weight[...,None];support+=weight
+    return atlas*(1-support[...,None]) + flattened
+
+def bake(name, p, fitted, world_x, world_y, world_z):
     portrait = np.asarray(Image.open(FACES / f'{name}.jpg').convert('RGB'), dtype=np.float32)
     # The native triangulated face uses the original ImageGen camera UVs.
     # Generate its expression in that same source texture space so eyes and
@@ -147,6 +183,14 @@ def bake(name, p, fitted, world_x, world_y):
         outside_jaw = smooth(side, .5, .85) * smooth(down, .66, .85)
         matte = 1 - outside_jaw * (1 - smooth(skin_chroma, 6, 24))
         atlas = blend(base, front, weight * matte)
+        atlas = profile_reprojection(name, points, world_y, world_z, atlas)
+        # Padded neck seam for the turned jaw. A single coherent lower-neck
+        # sample avoids squeezing the portrait's cropped jaw/hair/fringe pixels
+        # along every vertex beyond the original front capture.
+        neck = sample(portrait, eye_x + sign*span*(.16+.12*np.cos(angle)),
+                      chin + span*(.20+.050*np.sin(angle)))
+        colour = neck*np.array([.91,.89,.88])
+        atlas = blend(atlas, colour, .82*smooth(down,.84,.98))
         Image.fromarray(atlas.clip(0, 255).astype(np.uint8)).save(
             FACES / f'{name}{suffix}-wrap.jpg', quality=94, subsampling=0)
 

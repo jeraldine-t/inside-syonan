@@ -37,7 +37,7 @@ def shell(theta,y):
     lo,hi=rings[i:i+2];t=min(1,max(0,(y-lo[0])/(hi[0]-lo[0])))
     w,d,z=[lo[k]+t*(hi[k]-lo[k]) for k in (1,2,3)]
     rr=(((abs(theta)-1.63)/.33)**2+((y+.021)/.032)**2)**.5
-    ear=.006*exp(-rr*rr)+.003*exp(-((rr-.72)/.24)**2)
+    ear=.010*exp(-((rr-.62)/.37)**2)+.005*exp(-rr*rr)-.005*exp(-((abs(theta)-1.53)/.13)**2-((y+.026)/.018)**2)
     return Vector(((w+ear)*sin(theta),y,z+d*cos(theta)))
 def base_uv(xyz):
     x,y,z=xyz
@@ -57,7 +57,12 @@ for name,p in fit.items():
     outline=[plane(front[k]) for k in border]
     sites=list(outline);ids=list(border);coords=list(front);fore=list(p['uv_image'][:468])
     weight=[1.]*468
-    for k in border:weight[k]=.56
+    from math import atan2
+    for k,v in enumerate(front):
+        theta=abs(atan2(v.x,v.z+.005))
+        frac=min(1,max(0,(theta-.44)/.58))
+        weight[k]=1-frac*frac*(3-2*frac)
+        if k in border:weight[k]*=.28
     face_uv=[base_uv(v) for v in front]
     for row in range(42):
         y=-.193+.316*row/41
@@ -70,7 +75,16 @@ for name,p in fit.items():
             # so temple, cheeks and mandibular angle continue without a crease.
             i,k,q=near;measured=front[border[i]].lerp(front[border[(i+1)%len(border)]],k)
             correction=measured-shell(q.x*pi,q.y/3.6)
-            soft=max(0,1-dist/.25);loc+=correction*(soft*soft*(3-2*soft))
+            soft=max(0,1-dist/.32);loc+=correction*(soft*soft*(3-2*soft))
+            # Release the frontal jaw correction smoothly as it meets the neck.
+            jaw_blend=max(0,min(1,(y+.164)/.060))
+            loc.x-=correction.x*(soft*soft*(3-2*soft))*(1-jaw_blend)*.80
+            # Ease the side/back cranium into the measured facial outline.
+            # Keep landmarked eyes, lips and nose strictly unchanged.
+            side=max(0,min(1,(abs(a)-.42)/.98)); away=max(0,min(1,(dist-.04)/.20))
+            volume=side*away*max(0,min(1,(y+.13)/.07))
+            loc.x*=1-.045*volume
+            loc.z*=1-.055*volume
             sites.append(pt);ids.append(len(coords));coords.append(loc)
             fore.append(list(Vector(fore[border[i]]).lerp(Vector(fore[border[(i+1)%len(border)]]),k)));weight.append(0)
             u=(a/pi+1)*.5;face_uv.append((u,base_uv(loc)[1]))

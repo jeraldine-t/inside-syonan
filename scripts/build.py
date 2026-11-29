@@ -8,11 +8,17 @@ root = Path(__file__).resolve().parents[1]
 assets = {}
 for path in sorted((root / 'public').rglob('*')):
     if path.is_file():
-        url = '/' + str(path.relative_to(root / 'public'))
-        mime = mimetypes.guess_type(path)[0] or 'application/octet-stream'
+        url = '/' + path.relative_to(root / 'public').as_posix()
+        shell = {'/index.html','/app.js','/photo-visit.js','/photo-motion.js','/characters.js','/ration-card.js','/guide-language.js','/voice.js','/style.css','/assets/weather.js'}
+        story = {'/assets/story/provisions.webp','/assets/story/hopscotch.webp','/assets/story/supper.webp'}
+        if url not in shell | story and not url.startswith(('/assets/photo/','/sounds/')):
+            continue  # Keep historical build inputs in Git without serving the 3D engine or film.
+        mime = {'.js':'text/javascript','.wav':'audio/wav','.webp':'image/webp'}.get(path.suffix) or mimetypes.guess_type(path)[0] or 'application/octet-stream'
         assets[url] = [mime, base64.b64encode(path.read_bytes()).decode('ascii')]
 
-worker = (root / 'worker/index.js').read_text().replace('export default', 'const api =', 1)
+worker = (root / 'worker/index.js').read_text(encoding='utf-8').replace('export default', 'const api =', 1)
+character_rules = (root/'public/characters.js').read_text(encoding='utf-8').replace('export ', '')
+worker = character_rules + '\n' + worker.replace("import {speaker,characterCue} from '../public/characters.js';\n", '')
 worker += '\nconst assets = ' + json.dumps(assets, separators=(',', ':')) + ';\n'
 worker += """
 export default {
@@ -23,13 +29,15 @@ export default {
     const entry = assets[['/', '/demo', '/demo/'].includes(path) ? '/index.html' : path];
     if (!Array.isArray(entry)) return new Response('Page unavailable', {status:404});
     const bytes = Uint8Array.from(atob(entry[1]), char => char.charCodeAt(0));
-    return new Response(request.method === 'HEAD' ? null : bytes, {headers:{
+    const headers={
       'content-type':entry[0], 'content-length':String(bytes.length),
       'x-content-type-options':'nosniff', 'cache-control':'private, no-cache'
-    }});
+    };
+    const head=request.method==='HEAD';
+    return new Response(head?null:bytes,{headers});
   }
 };
 """
 out = root / 'dist/server/index.js'
 out.parent.mkdir(parents=True, exist_ok=True)
-out.write_text(worker)
+out.write_text(worker, encoding='utf-8')

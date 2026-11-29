@@ -1,3 +1,5 @@
+import {speaker,characterCue} from './characters.js';
+import {guideLanguage,alternateTourLines,localizedMove} from './guide-language.js';
 // Based on https://developers.openai.com/api/docs/guides/voice-webrtc
 // Mic and remote speech stay on distinct, continuously active WebRTC tracks.
 const objects = {
@@ -12,7 +14,10 @@ const destinations = {
   kitchen: 'The visitor is in the kitchen.',
   door: 'The visitor is at the open front door, looking outside.',
   school: 'The visitor has reached the classroom.',
+  market: 'The visitor is at the small provisions row, past a turn from the main lane.',
+  garden: 'The visitor is on the garden path, a different branch off the main lane.',
   home: 'The visitor has returned home for supper.',
+  newyear:'The visitor is at the postwar Chinese New Year epilogue on 2 February 1946. The small chicken meal is fictional and food is still scarce.',
   card: 'The ration purchasing card is lifted into view. It documents an entitlement distinct from currency.'
 };
 
@@ -39,7 +44,12 @@ const zoomFeedback = {
 
 // Live's client delegation has an ID and a timeline offset, not named tool
 // parameters. Resolve a narrow set of actions from the request at that offset.
-function requestedAction(utterance) {
+export function requestedAction(utterance) {
+  const cjk=String(utterance).trim().replace(/[。！？!?,.]+$/,'');
+  if(/^(?:往左看|向左看|看左边|看左邊|pandang kiri|lihat kiri|இடப்பக்கம் பார்)$/iu.test(cjk))return 'look-left';
+  if(/^(?:往右看|向右看|看右边|看右邊|pandang kanan|lihat kanan|வலப்பக்கம் பார்)$/iu.test(cjk))return 'look-right';
+  if(/^(?:回头看看|回頭看看|看后面|看後面|pandang belakang|lihat belakang|பின்னால் பார்)$/iu.test(cjk))return 'look-behind';
+  const local=localizedMove(utterance);if(local)return local;
   const corrected = utterance.split(/(?:[,.!?]\s*|\s+)(?:actually|on second thought|scratch that|no,? instead)\b[ ,]*/i).at(-1);
   const text = corrected.toLowerCase().replace(/[’‘]/g, "'")
     .replace(/^[\s.,!?]*(?:(?:hey|wait|sorry|actually|instead|okay|ok|yes|well|now|no)[\s.,!?]+)*/i, '')
@@ -48,6 +58,24 @@ function requestedAction(utterance) {
   if (/\b(?:don't|do not|not yet|never mind|instead of|without|won't|didn't)\b/.test(text)) return null;
   if (/^(?:show|explain|teach)\s+(?:me|us)\s+(?:what|why|how|whether)\b/.test(text)) return null;
   const view = text.replace(/[.,!?]+$/g,'').replace(/[, ]+please$/,'').trim();
+  if (/^(?:look|turn|face|pan|look to|turn to)(?: to the| the)? (?:left|right)$/.test(view)) return view.endsWith('left')?'look-left':'look-right';
+  if (/^(?:look|turn|face)(?: all the way)? (?:around|behind(?: me| us| you)?|backwards|back)(?: around)?$/.test(view)) return /\b(behind|back)/.test(view)?'look-behind':'look-around';
+  if (/^(?:show me|see|open)(?: the)? (?:360(?: degree)? view|panorama)$/.test(view)) return 'look-around';
+  if (/^(?:go|switch|talk|speak)(?: back)? to (?:the )?(?:ai )?guide$/.test(view)) return 'guide';
+  const talk=/^(?:talk (?:to|with)|speak (?:to|with)|let me talk to)(?: the)? (householder|woman cooking|cook|lin mei|amina|trader|provisions seller|teacher|gardener)$/.exec(view);
+  if(talk)return 'talk:'+({'woman cooking':'householder',cook:'householder','lin mei':'lin','provisions seller':'trader'}[talk[1]]||talk[1]);
+  if(/^(?:visit|open|go to|show me|take me to) (?:the )?(?:1946|chinese new year|new year|postwar epilogue)(?: bonus| scene| epilogue)?$/.test(view))return 'newyear';
+  if(/^(?:look at|inspect|show me) (?:the )?(?:kampong chicken|chicken)$/.test(view))return 'chicken';
+  if(/^(?:stamp|mark|punch)(?: one space on)? (?:my |the )?(?:ration |purchasing )?card$/.test(view))return 'stamp-card';
+  if(/^(?:show me|show|see|look at|bring up) (?:the )?(?:soldiers|patrol|1942 patrol)$/.test(view))return 'patrol';
+  if(/^(?:look inside|look into|open|show me inside|inspect inside) (?:the )?(?:milk )?flask$/.test(view)||/^(?:show me|look at|see) (?:the )?last drop(?: of milk)?$/.test(view))return 'flask-inside';
+  if(/^(?:open|play|show me|show|visit|hear) (?:the )?(?:air[ -]raid (?:memory|warning)|shelter)$/.test(view))return 'shelter';
+  if(/^(?:show me|show|see|reveal) (?:the )?(?:finished )?(?:meal|dish)$/.test(view))return 'show-meal';
+  const object=/^(?:look at|take a look at|show me|see|inspect|examine|zoom in on|look closer at) (?:a |the |this |that )?(rice jar|jar|rice bowl|bowl|milk flask|flask|ten[ -]dollar note|banknote|note)$/.exec(view);
+  if(object)return 'inspect:'+({'rice jar':'jar','rice bowl':'bowl','milk flask':'flask','ten-dollar note':'note','ten dollar note':'note',banknote:'note'}[object[1]]||object[1]);
+
+  const detail=/^(?:look at|show me|see|inspect|examine|zoom in on|look closer at) (?:the |this |that )?(bed|sleeping mat|shutters|bicycle|laundry|slate|chalkboard|blackboard|cassava leaves|cassava plants|hopscotch|hopscotch squares|basket)$/.exec(view);
+  if(detail)return 'detail:'+({'sleeping mat':'bed',blackboard:'chalkboard','cassava leaves':'cassava','cassava plants':'cassava','hopscotch squares':'hopscotch'}[detail[1]]||detail[1]);
   if (/^(?:reset|restore)(?: the| my| this)? (?:view|zoom)(?: level)?(?: (?:to normal|to default))?$/.test(view)) return 'zoom-reset';
   if (/^(?:zoom in(?: (?:a little|a bit|closer|some more|on (?:the |this )?(?:bowl|card|note|flask|jar|room)))?|(?:a (?:little|bit) )?closer|(?:move|come|get|look)(?: a little| a bit)? closer|(?:give|show) me a closer (?:look|view))$/.test(view)) return 'zoom-in';
   if (/^(?:zoom out(?: (?:a little|a bit|more))?|(?:show|give) me a wider view|(?:step|move|pull) back(?: (?:a little|a bit|so (?:i|we) can see more))?|(?:a (?:little|bit) )?wider)$/.test(view)) return 'zoom-out';
@@ -56,6 +84,8 @@ function requestedAction(utterance) {
   if (/\b(?:used to|back then|in those days|when (?:they|people)|tell me|what (?:it|the|they)|about)\b/.test(text)) return null;
   if (/\b(?:pick|lift|hold|show|inspect|examine|look|grab|collect|get|see|take|bring)\b/.test(text) && /\b(?:ration|purchasing|provisions?|household)?\s*cards?\b/.test(text)) return 'card';
   if (/\b(?:bedroom|bed room|back to (?:my |the )?bed|sleeping (?:area|room)|room (?:i|we) (?:woke up|started) in|where (?:i|we) (?:woke up|started))\b/.test(text)) return 'bedroom';
+  if (/\b(?:garden(?: path)?|vegetable patch|allotment)\b/.test(text)) return 'garden';
+  if (/\b(?:market|provisions row|ration shop|provisions shop|shops)\b/.test(text)) return 'market';
   if (/\b(?:door(?:way)?|porch|outside|outdoors|out of the house|out of the home|front gate)\b/.test(text)) return 'door';
   if (/\b(?:school(?:house)?|class(?:room)?|lesson|where (?:they|students|children) (?:learn|study))\b/.test(text)) return 'school';
   if (/\b(?:back home|home|house|supper|back for dinner)\b/.test(text) && !/\bkitchen\b/.test(text)) return 'home';
@@ -64,6 +94,12 @@ function requestedAction(utterance) {
 }
 
 function invitation(guideText){
+  if(/要不要|想不想|愿不愿|願不願|好吗|好嗎|mahu|hendak|nak|விரும்பு|வேண்டுமா/iu.test(guideText)){
+    if(/厨房|廚房|dapur|சமையலறை/iu.test(guideText))return 'kitchen';
+    if(/大门|大門|pintu depan|முன் கதவு/iu.test(guideText))return 'door';
+    if(/学校|學校|sekolah|பள்ளி/iu.test(guideText))return 'school';
+    if(/回家|balik|pulang|வீட்டுக்கு|வீட்டிற்க/iu.test(guideText))return 'home';
+  }
   if(!/\b(?:shall we|would you like|you can|want to|we can|like to|let's)\b/i.test(guideText))return null;
   if(/(?:to|into) the kitchen/i.test(guideText))return 'kitchen';
   if(/open (?:the|your) front door/i.test(guideText))return 'door';
@@ -73,7 +109,8 @@ function invitation(guideText){
 }
 function turnAction(s,text){
   const affirmative=/^\s*(?:(?:yes|yeah|sure|okay|ok|please do|go ahead|let's go|let's do that)(?:[,! ]+(?:please|let's go|go ahead))?)[.?! ]*$/i.test(text);
-  return requestedAction(text)||(affirmative?s.proposal:null);
+  const localYes=/^\s*(?:好|好的|可以|好啊|行|是的|走吧|對|对|ya|baik|baiklah|boleh|jom|சரி|ஆம்|ஆமாம்|போகலாம்)[\s.。!！]*$/iu.test(text);
+  return requestedAction(text)||((affirmative||localYes)?s.proposal:null);
 }
 function subject(text){
   if(/\b(school|classroom|language class|ration cards?|purchasing cards?|provisions? cards?)\b/i.test(text)) return;
@@ -101,8 +138,21 @@ function waitForIce(pc,signal){
 export function createGuide({
   onStatus=()=>{},onCaption=()=>{},onFocus=()=>{},onAction=()=>false,onMealOffer=()=>{},onMeal=()=>{},onSpeechStart=()=>{}
 }={}){
-  let current=null,selected=null,viewYear=1942,place=null,holdingCard=false,neighborName=null;
-  let hasConnected=false;
+  let current=null,selected=null,viewYear=1942,place=null,holdingCard=false,neighborName=null,characterId=null;
+  let hasConnected=false, language='en-SG';
+  function character(id,prompt=false){
+    const next=speaker(id)?id:null;
+    if(next===characterId&&!prompt)return;
+    characterId=next;
+    if(current&& !current.demo){
+      signal(current,'session.instructions.append',characterCue(characterId,place==='newyear'?1946:viewYear)+(prompt?' Briefly acknowledge the visitor once as this character. Then listen.':' Wait for the visitor to speak.'));
+    }
+  }
+  function setLanguage(value){
+    if(!Object.hasOwn(guideLanguage,value))return;
+    language=value;
+    if(current && !current.demo)signal(current,'session.instructions.append',guideLanguage[value]+' Apply this from the next reply. Do not greet again or speak until the visitor talks.');
+  }
   const visited=new Set();
   function demoCue(id){
     const s=current;
@@ -110,12 +160,12 @@ export function createGuide({
     if(!s.ready){s.pendingCue=id;return true;}
     s.pendingCue=null;
     s.spokenCues.add(id);
-    signal(s,'session.instructions.append','Read the following words verbatim now. Begin with the first word; add no introduction or location label. Stop at the final punctuation and stay silent until another cue.\n'+demoLines[id]);
+    signal(s,'session.instructions.append','Read the following words verbatim now. Begin with the first word; add no introduction or location label. Stop at the final punctuation and stay silent until another cue.\n'+(alternateTourLines[language]?.[id]||demoLines[id]));
     return true;
   }
   function arrival(id){
     const s=current;
-    if(!s?.ready || s.demo || !Object.hasOwn(invitations,id) || visited.has(id))return;
+    if(!s?.ready || s.demo || characterId || !Object.hasOwn(invitations,id) || visited.has(id))return;
     visited.add(id);
     const quiet=performance.now()-s.lastSpeech>2200;
     // A single arrival event may invite. Conversation already underway takes
@@ -145,7 +195,7 @@ export function createGuide({
   function year(value){
     if(!Number.isInteger(value)||value<1942||value>1945||value===viewYear)return;
     viewYear=value;
-    if(current)sendYear(current);
+    if(current){sendYear(current);if(characterId)signal(current,'session.instructions.append',characterCue(characterId,place==='newyear'?1946:viewYear)+' Wait for the visitor to speak.');}
   }
   function sendYear(s){
     signal(s,'session.thinking.append','The visitor is viewing '+viewYear+' on the illustrative room timeline. Keep witness memories dated independently.');
@@ -174,6 +224,9 @@ export function createGuide({
       if(s===current)onStatus('playback-blocked','Tap Hear guide to enable sound.');
       return false;
     }
+  }
+  function card(view,left,marked=false){
+    if(current&&!current.demo)signal(current,'session.thinking.append','The exhibit uses an illustrative purchasing card, not a historical quantity. The '+view+' card shows '+left+' space(s) left.'+(marked?' One entry has just been visibly marked.':''));
   }
   function inspect(id){
     if(!Object.hasOwn(objects,id))return;
@@ -227,6 +280,12 @@ export function createGuide({
     let result='The scene action could not be applied. The visitor can use the visible route controls.';
     if(applied && Object.hasOwn(zoomFeedback,action)){
       result=zoomFeedback[action];
+    }else if(applied && action.startsWith('inspect:')){
+      selected=action.slice(8);result='The visitor requested a close view of the '+selected+'. '+(objects[selected]||'');
+    }else if(applied && action.startsWith('look-')){
+      result='The visual client accepted the requested change in the visitor’s viewing direction.';
+    }else if(applied && action.startsWith('talk:')){
+      result='The visitor selected a fictional character. Use the new persona cue and answer in character.';
     }else if(applied && action==='card'){
       holdingCard=true;
       result=destinations.card;
@@ -320,6 +379,7 @@ export function createGuide({
       if(holdingCard)signal(s,'session.thinking.append',destinations.card);
       if(selected)inspect(selected);
       if(neighborName)neighbor(neighborName);
+      if(characterId)signal(s,'session.instructions.append',characterCue(characterId,place==='newyear'?1946:viewYear)+' Wait for the visitor to speak.');
       return;
     }
     if(event.type==='session.delegation.created'){if(!s.demo)delegate(s,event);return;}
@@ -344,7 +404,7 @@ export function createGuide({
     if(s.speaker!==event.type || event.start_ms-s.lastEnd>2500)s.caption='';
     s.speaker=event.type;s.lastEnd=event.end_ms;
     s.caption=(s.caption+event.delta).slice(-480);
-    onCaption((incoming?'You · ':'AI guide · ')+s.caption);
+    onCaption((incoming?'You · ':(speaker(characterId)?.name||'AI guide')+' · ')+s.caption);
     if(!s.blocked)onStatus(incoming?'listening':'speaking',incoming?'Listening':s.demo?'Live guide speaking · microphone off':'Guide speaking · you can interrupt');
     clearTimeout(s.captionTimer);
     s.captionTimer=setTimeout(()=>{if(current===s&&!s.blocked)onStatus('listening',s.demo?'Listen-only guided tour · microphone off':'Listening');},2200);
@@ -412,7 +472,7 @@ export function createGuide({
       await waitForIce(pc,s.abort.signal);
       const result=await fetch('/api/session',{
         method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({sdp:pc.localDescription.sdp,entry:place||'bedroom',resume:hasConnected,demo:s.demo}),signal:s.abort.signal
+        body:JSON.stringify({sdp:pc.localDescription.sdp,entry:place||'bedroom',resume:hasConnected,demo:s.demo,language,character:s.demo?null:characterId,year:place==='newyear'?1946:viewYear}),signal:s.abort.signal
       });
       const data=await result.json().catch(()=>({}));
       if(!result.ok||!data.transport?.sdp)throw new Error(data.error||'The live guide is unavailable. You can still explore the kampong.');
@@ -423,5 +483,5 @@ export function createGuide({
       finish(s,error.name==='NotAllowedError'?'Microphone permission was denied. You can explore the kampong, or allow microphone access and try again.':error.message);
     }
   }
-  return {start,end,inspect,year,location,neighbor,arrival,resumeAudio,demoCue};
+  return {start,end,inspect,year,location,neighbor,character,card,arrival,resumeAudio,demoCue,setLanguage};
 }

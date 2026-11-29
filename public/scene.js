@@ -4,6 +4,7 @@ import { GLTFLoader } from './assets/loader.js';
 import { makeHousehold, makeTimeLapse } from './assets/household.js';
 import { makeRoute, places, canWalk, currentPlace, pathTo } from './assets/route.js';
 import { rainAt, weatherClock } from './assets/weather.js';
+import {makeNeighbourhood} from './assets/neighbourhood.js';
 import {makeStreet} from './assets/street.js';
 
 const objects = new Set(['bowl', 'note', 'flask','jar']);
@@ -17,7 +18,7 @@ const frames = {
 const asVector = (v) => new THREE.Vector3(...v);
 
 /** Mounted canvas owns no audio or evidence state. */
-export async function mountScene(host, { onInspect = () => {}, onError = () => {}, onPlace = () => {}, onAction = () => {}, onArrive = () => {}, onNeighbor = () => {}, onWeather = () => {} } = {}) {
+export async function mountScene(host, { onInspect = () => {}, onError = () => {}, onPlace = () => {}, onAction = () => {}, onArrive = () => {}, onNeighbor = () => {}, onWeather = () => {}, onNeighbourhoodSound = () => {} } = {}) {
   const canvas = host.tagName === 'CANVAS' ? host : host.appendChild(document.createElement('canvas'));
   const events = new AbortController();
   const { signal } = events;
@@ -91,7 +92,7 @@ export async function mountScene(host, { onInspect = () => {}, onError = () => {
   });
   world.add(model);
   renderer.shadowMap.needsUpdate = true;
-  const street=makeStreet(world);street.setYear(1942);
+  const neighbourhood=makeNeighbourhood(world,onNeighbourhoodSound);const street=makeStreet(world);street.setYear(1942);
   const household = makeHousehold(world);
   await household.ready;
   const route=makeRoute(world,camera,model,cardMap);
@@ -138,6 +139,7 @@ export async function mountScene(host, { onInspect = () => {}, onError = () => {
   // All walking respects a standing visitor's footprint. Inspection can lean
   // over a prop; the next step returns to the visitor's last walkable location.
   const walker = pos.clone();
+  let currentYear=1942;
   let place='bedroom', itinerary=null, pendingFocus=null, laneReveal=0;
   let laneApproach=false, shelterView=false, weather=-1;
   const clearSky=new THREE.Color(0xd6dfcb),rainSky=new THREE.Color(0xa4b6b7);
@@ -188,14 +190,14 @@ export async function mountScene(host, { onInspect = () => {}, onError = () => {
       if(reduced)zoom=wantedZoom;
       schedule();return true;
     }
-    if(!['bedroom','kitchen','door','school','home','card'].includes(id))return false;
+    if(!['bedroom','kitchen','door','school','market','garden','home','card'].includes(id))return false;
     leaveShelter();waking=false;laneReveal=0;
     if(id==='card'){
       route.takeCard();onAction(id);schedule();return true;
     }
     const key=id==='door'?'lane':id;
     const dest=places[key];
-    const crossesDoor=id==='door'||id==='school'||place==='lane'||place==='school';
+    const crossesDoor=['door','school','market','garden'].includes(id)||['lane','school','market','garden'].includes(place);
     household.setChopping(false);
     const end=asVector(dest.eye),target=asVector(dest.target);
     const points=pathTo(walker,end,route.isOpen||crossesDoor);
@@ -272,6 +274,16 @@ export async function mountScene(host, { onInspect = () => {}, onError = () => {
     if(!itinerary && pendingFocus){const id=pendingFocus;pendingFocus=null;if(id==='shelter')peekShelter();else focus(id);}
   }
   const forward = new THREE.Vector3(), horizontal = new THREE.Vector3();
+  function respectsPersonalSpace(x,z){
+    for(const id of ['resident','lin','amina','ravi','clara','passer']){
+      const actor=household.person(id)?.actor;
+      if(!actor?.visible)continue;
+      const next=(x-actor.position.x)**2+(z-actor.position.z)**2;
+      const prior=(walker.x-actor.position.x)**2+(walker.z-actor.position.z)**2;
+      if(next<.29&&next<prior)return false;
+    }
+    return true;
+  }
   function move(direction, distance=.24) {
     if(!['forward','back','left','right'].includes(direction))return;
     leaveShelter();waking=false;stopTravel();
@@ -285,8 +297,8 @@ export async function mountScene(host, { onInspect = () => {}, onError = () => {
     const steps=Math.max(1,Math.ceil(distance/.08));
     for(let i=0;i<steps;i++){
       const dx=axis.x*distance*sign/steps,dz=axis.z*distance*sign/steps;
-      if(walkable(walker.x+dx,walker.z))walker.x+=dx;
-      if(walkable(walker.x,walker.z+dz))walker.z+=dz;
+      if(walkable(walker.x+dx,walker.z)&&respectsPersonalSpace(walker.x+dx,walker.z))walker.x+=dx;
+      if(walkable(walker.x,walker.z+dz)&&respectsPersonalSpace(walker.x,walker.z+dz))walker.z+=dz;
     }
     walker.y=walker.z < -3.4?1.37:1.46;describePlace();
     camera.getWorldDirection(forward);
@@ -322,6 +334,8 @@ export async function mountScene(host, { onInspect = () => {}, onError = () => {
     camera.fov=THREE.MathUtils.clamp(angle,24,98);
     camera.updateProjectionMatrix();
   }
+  const shadowStops={garden:[16.16,-8.23],market:[16.04,-2.66],school:[9.11,-8.71],lane:[2.46,-4.66]};
+  let shadowSector='',lastShadow=0;
   function draw(time) {
     pendingFrame = 0;
     if(!active||document.hidden)return;
@@ -332,7 +346,7 @@ export async function mountScene(host, { onInspect = () => {}, onError = () => {
     const travelling=Boolean(itinerary);
     const t=reduced?1:1-Math.exp(-(travelling?travelDt:dt)*(waking?1.4:11));
     for(const key of held)move(({KeyW:'forward',KeyS:'back',KeyA:'left',KeyD:'right'})[key],dt*.92);
-    syncWeather();advance(travelDt);if(!reduced)street.step(Math.min(.28,elapsed));timeline.step(Math.min(.28,elapsed),reduced);
+    syncWeather();advance(travelDt);neighbourhood.step(dt,walker.x,walker.z,currentYear,reduced);if(!reduced)street.step(Math.min(.28,elapsed));timeline.step(Math.min(.28,elapsed),reduced);
     lastTime = time;
     if(travelling)pos.copy(wantedPos);else pos.lerp(wantedPos,t);
     gaze.lerp(wantedGaze, t);
@@ -344,6 +358,14 @@ export async function mountScene(host, { onInspect = () => {}, onError = () => {
     euler.set(pitch, yaw, 0);
     direction.applyEuler(euler);
     camera.lookAt(direction.add(pos));
+    if(place!==shadowSector){
+      shadowSector=place;const [x,z]=shadowStops[place]||[-.12,.24];
+      sun.target.position.set(x,.66,z);sun.position.set(x-2.28,2.95,z-5.94);
+      renderer.shadowMap.needsUpdate=true;
+    }
+    if(!reduced&&shadowStops[place]&&time-lastShadow>150){
+      lastShadow=time;renderer.shadowMap.needsUpdate=true;
+    }
     if(route.frame(travelDt,reduced))renderer.shadowMap.needsUpdate=true;
     renderer.render(world, camera);
     if (!reduced || itinerary || held.size || pos.distanceToSquared(wantedPos) + gaze.distanceToSquared(wantedGaze) > .00000015 || Math.abs(fov - wantedFov) > .005 || Math.abs(zoom-wantedZoom)>.0003) schedule();
@@ -436,7 +458,7 @@ export async function mountScene(host, { onInspect = () => {}, onError = () => {
   return {
     focus,move,lookBy:look,wake,action,peekShelter,inspectNeighbor,stopTravel,
     get place(){return place;},get holdingCard(){return route.isCarrying;},
-    setYear(year){street.setYear(year);route.setYear(year);timeline.setYear(year);renderer.shadowMap.needsUpdate=true;schedule();},
+    setYear(year){currentYear=year;street.setYear(year);route.setYear(year);timeline.setYear(year);renderer.shadowMap.needsUpdate=true;schedule();},
     setMeal(show) {
       for (const mesh of mealMeshes) mesh.visible = Boolean(show);
       renderer.shadowMap.needsUpdate = true;
@@ -445,7 +467,7 @@ export async function mountScene(host, { onInspect = () => {}, onError = () => {
     setReducedMotion(v) {reduced = Boolean(v);schedule();},
     dispose() {
       disposed = true;
-      cancelAnimationFrame(pendingFrame);clearInterval(weatherTimer);observer.disconnect();visibility.disconnect();events.abort();household.dispose();route.dispose();street.dispose();
+      cancelAnimationFrame(pendingFrame);clearInterval(weatherTimer);observer.disconnect();visibility.disconnect();events.abort();household.dispose();route.dispose();street.dispose();neighbourhood.dispose();
       const materials = new Set();
       model.traverse(m => { if (m.isMesh) { m.geometry.dispose();materials.add(m.material); } });
       for (const mat of materials) {mat.map?.dispose();mat.dispose();}
