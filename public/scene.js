@@ -99,6 +99,7 @@ export async function mountScene(host, { onInspect = () => {}, onError = () => {
   const heldBowl=new THREE.Group();
   camera.add(heldBowl);
   const bowlParts=[];
+  let bowlWidth=.17;
   function putBowl(){
     for(const {part,parent,matrix} of bowlParts){
       parent.add(part);
@@ -113,6 +114,7 @@ export async function mountScene(host, { onInspect = () => {}, onError = () => {
     const bounds=new THREE.Box3();
     world.updateMatrixWorld(true);
     for(const part of parts)if(part.visible)bounds.expandByObject(part);
+    bowlWidth=Math.max(.01,bounds.max.x-bounds.min.x);
     const center=bounds.getCenter(new THREE.Vector3());
     for(const part of parts){
       bowlParts.push({part,parent:part.parent,matrix:part.matrix.clone()});
@@ -120,7 +122,7 @@ export async function mountScene(host, { onInspect = () => {}, onError = () => {
       heldBowl.add(part);original.decompose(part.position,part.quaternion,part.scale);
       part.position.sub(center);
     }
-    heldBowl.position.set(.07,-.085,-.40);heldBowl.rotation.set(.29,-.20,-.015);
+    heldBowl.rotation.set(.56,-.20,-.015);
     renderer.shadowMap.needsUpdate=true;schedule();return true;
   }
   const route=makeRoute(world,camera,model,cardMap);
@@ -381,6 +383,11 @@ export async function mountScene(host, { onInspect = () => {}, onError = () => {
     fov = THREE.MathUtils.lerp(fov, wantedFov, t);
     zoom=THREE.MathUtils.lerp(zoom,wantedZoom,reduced?1:1-Math.exp(-dt*11));
     updateProjection();
+    if(bowlParts.length){
+      const height=.8*Math.tan(THREE.MathUtils.degToRad(camera.fov/2)),width=height*camera.aspect;
+      heldBowl.scale.setScalar(Math.min(width*.42,height*.56)/bowlWidth);
+      heldBowl.position.set(-width*.19,height*.075,-.40);
+    }
     camera.position.copy(pos);
     direction.subVectors(gaze, pos).normalize();
     euler.set(pitch, yaw, 0);
