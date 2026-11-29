@@ -156,6 +156,38 @@ export function makeStreet(world) {
       cover.setAttribute('position',new T.Float32BufferAttribute(raw,3));cover.computeVertexNormals();b.add(cover,0x6d7056,[0,0,0],[1,1,1]);cover.dispose();
     }
   }
+  // East Singapore's interwar terraces form a continuous street edge beyond
+  // the sheltered stalls. Keep the school entrance and visitor lane clear.
+  const row=batch('Joo Chiat inspired interwar shophouse frontage');
+  for(let bay=0;bay<4;bay++){
+    const x=-6+3.35*bay, plaster=[0xc0ad89,0xb3b399,0xc9b898,0xb2aa94][bay];
+    row.box(plaster,x,2.48,-9.40,3.34,5.16,2.9);
+    row.box(0x887968,x,.015,-7.34,3.35,.20,1.45);
+    row.box(plaster,x,2.47,-7.37,3.35,.20,1.52);
+    row.box(plaster,x,3.68,-6.78,3.35,2.27,.23);
+    row.box(0xd1c2a6,x,4.94,-6.72,3.4,.18,.40);
+    row.box(plaster,x-1.55,1.18,-6.74,.24,2.48,.26);
+    row.box(0x52483a,x,1.04,-7.86,1.95,2.02,.16);
+    for(const ox of [-.83,0,.83]){
+      row.box(0x504d42,x+ox,3.63,-6.63,.68,1.28,.10);
+      for(let n=0;n<8;n++)row.box(0x68766a,x+ox,3.13+n*.14,-6.55,.60,.105,.075,[-.18,0,0]);
+      row.box(0xcfc2a3,x+ox,2.94,-6.54,.80,.10,.25);
+    }
+    row.box(0x865744,x,5.05,-8.01,3.36,.16,3.10,[-.13,0,0]);
+  }
+  const frontage=row.done();
+  // Return the terrace across the far junction so its upper shutters are
+  // visible on approach from the house as well as from the stall counter.
+  const opposite=frontage.clone();
+  opposite.rotation.y=-Math.PI/2;
+  opposite.position.set(8.15,0,-4.8);
+  root.add(opposite);
+  const shelter=batch('Shared roadside hawker shelter');
+  for(const x of [-2.30,-.15])for(const z of [-6.55,-5.89])
+    shelter.box(wood,x,1.02,z,.074,2.25,.074);
+  shelter.box(0x917d56,-1.23,2.15,-6.23,2.54,.10,1.16,[.14,0,0]);
+  for(let i=0;i<23;i++)shelter.box(0x796a4e,-2.43+i*.11,2.10,-5.72,.095,.05,.24,[.30,0,0]);
+  shelter.done();
   const bicycles=batch('Lane cycle rack');
   cycle(bicycles,2.88,-3.53,0x355249);const earlyBike=bicycles.done();
   const rack=batch('Cycle stand');

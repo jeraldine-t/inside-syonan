@@ -89,14 +89,30 @@ export function makeHousehold(world) {
       }
     }
   }
+  // Walk, settle, then pivot before the return. The stride follows distance
+  // travelled, so changing the pace also changes the footfalls.
+  function errand(person,time,ax,az,bx,bz,seconds,pause,ground){
+    const half=seconds+pause, returning=time%(2*half)>=half;
+    const local=time%half, u=clamp(local/seconds,0,1);
+    const travel=smooth(u,0,1), progress=returning?1-travel:travel;
+    const distance=Math.hypot(bx-ax,bz-az);
+    const gait=TAU*distance*travel/1.00;
+    const effort=clamp(6*u*(1-u),0,1);
+    const turn=smooth(local,seconds+.12,half-.12);
+    person.actor.rotation.y=Math.atan2(bx-ax,bz-az)+Math.PI*((returning?1:0)+turn);
+    person.actor.position.set(mix(ax,bx,progress),ground+.012*effort*Math.cos(2*gait),mix(az,bz,progress));
+    person.legs(gait,.36*effort);
+    person.body.rotation.z=.029*effort*Math.sin(gait);
+    return Math.sin(gait)*effort;
+  }
   function chores(time,year){
     const phase=.5+.5*Math.sin(laneClock*.85),sway=Math.sin(laneClock*.85);
     // Two baskets meet at the lane bench. The two neighbors work opposite one another.
-    lin.actor.position.set(3.10+.18*phase,-.11,-6.05);
-    lin.actor.rotation.y=.47-.28*glance;
+    const basketStep=errand(lin,laneClock+3,2.24,-6.12,3.39,-6.12,3.4,4.0,-.11);
+    lin.actor.rotation.y-=.28*glance;
     lin.head.rotation.y=.20+sway*.11-1.04*glance;
     lin.head.rotation.x=.12-.20*glance;
-    lin.body.rotation.x=.10+.065*phase;
+    lin.body.rotation.x=.085+.065*phase+.02*basketStep;
     let hand=setArm(lin,1,[.18,.99,.11],[.11,.86+.07*phase,.26]);
     basket.position.copy(hand);basket.position.y-=.09;
     setArm(lin,0,[-.21,.98,.10],[-.14,.83+.06*phase,.23]);
@@ -111,8 +127,8 @@ export function makeHousehold(world) {
     hand=setArm(ravi,1,[.21,.95,.19],[.12+sway*.06,.82,.32]);
     chalk.position.copy(hand);chalk.position.y-=.019;
     setArm(ravi,0,[-.16,.94,.15],[-.17,.80,.27]);
-    clara.actor.position.set(10.20+.23*Math.sin(time*.36),-.10,-9.37);
-    clara.actor.rotation.y=.20;clara.body.rotation.x=.08+.05*phase;
+    errand(clara,time+2,9.52,-9.46,9.52,-7.40,3.8,2.8,-.10);
+    clara.body.rotation.x=.08+.05*phase;
     hand=setArm(clara,0,[-.20,.98,.125],[-.10,.915,.23]);
     setArm(clara,1,[.19,.99,.12],[.136,.924,.23]);
     slate.position.copy(hand);slate.position.x+=.078;slate.rotation.z=.10-.045*phase;
@@ -172,11 +188,10 @@ export function makeHousehold(world) {
     basin.position.set(1.37+chore*.10*slide,.695+chore*.025*slide,-.30-chore*.035*slide);
     ripple.visible=wet>.035;
     ripple.scale.setScalar(.025+.128*((time*.92)%1));
-    passer.actor.position.set(-3.9+((time*.32+3.98)%7.8),-.105+Math.abs(Math.sin(time*3))*.012,-5.25);
-    passer.actor.rotation.y=Math.PI*.49;
-    passer.body.rotation.x=.037;passer.legs(time*3,.24);
+    const stride=errand(passer,time+4,-2.48,-4.75,6.62,-4.75,12,2,-.105);
+    passer.body.rotation.x=.037;
     for(let k=0;k<2;k++){
-      const side=k?1:-1,swing=Math.sin(time*3+Math.PI*k);
+      const side=k?1:-1,swing=side*stride;
       passer.arm(k,V(side*.18,.965,swing*.065),V(side*.17,.805,swing*.11));
     }
     chores(time,year);expressions(time);

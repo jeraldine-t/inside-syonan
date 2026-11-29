@@ -148,18 +148,22 @@ export function makePerson(id,colors){
     oval(body,id==='resident'?0x816c49:0x8e846e,.002,y,z,.0048,.0048,.0022);
   }
   if(!p.skirt)shell(body,lower,[[.664,.132,.081],[.706,.143,.092],[.754,.14,.084]],.015);
-  const legs=[];
+  const legs=[],knees=[];
   for(const sign of [-1,1]){
     const leg=new T.Group();body.add(leg);leg.position.set(sign*.072,.80,sign*.011);legs.push(leg);
+    const knee=new T.Group(),shin=new T.Group();
+    leg.add(knee);knee.position.y=-.39;knee.add(shin);shin.position.y=.39;knees.push(knee);
     if(p.skirt){
-      shell(leg,p.skin,[[-.736,.028,.031],[-.667,.031,.032],[-.53,.043,.046],[-.43,.044,.05],[-.351,.042,.042],[-.27,.052,.049],[-.13,.061,.06]]);
+      shell(leg,p.skin,[[-.418,.044,.047],[-.39,.045,.049],[-.27,.052,.049],[-.13,.061,.06]]);
+      shell(shin,p.skin,[[-.736,.028,.031],[-.667,.031,.032],[-.53,.043,.046],[-.43,.044,.05],[-.378,.041,.043]]);
     }else{
-      shell(leg,lower,[[-.739,.049,.045],[-.727,.055,.050],[-.65,.051,.052],[-.52,.051,.059],[-.412,.054,.058],[-.366,.057,.065,.007],[-.296,.061,.062],[-.155,.070,.075],[-.106,.068,.073],[-.074,.061,.063]],.044);
-      shell(leg,tint(lower,.80),[[-.738,.052,.046],[-.727,.056,.052],[-.722,.054,.051]],.030);
+      shell(leg,lower,[[-.419,.055,.060],[-.366,.057,.065,.007],[-.296,.061,.062],[-.155,.070,.075],[-.074,.061,.063]],.044);
+      shell(shin,lower,[[-.739,.049,.045],[-.727,.055,.050],[-.65,.051,.052],[-.52,.051,.059],[-.402,.054,.058],[-.376,.052,.057]],.044);
+      shell(shin,tint(lower,.80),[[-.738,.052,.046],[-.727,.056,.052],[-.722,.054,.051]],.030);
     }
-    oval(leg,0x443a32,0,-.752,.022,.048,.036,.094);
-    oval(leg,0x3e342e,0,-.77,.044,.047,.018,.096);
-    oval(leg,0x594a3a,0,-.736,.014,.041,.028,.059);
+    oval(shin,0x443a32,0,-.752,.022,.048,.036,.094);
+    oval(shin,0x3e342e,0,-.77,.044,.047,.018,.096);
+    oval(shin,0x594a3a,0,-.736,.014,.041,.028,.059);
   }
   if(p.skirt){
     shell(body,lower,[[id==='clara'?.43:.194,.178,.108],[id==='clara'?.447:.214,.178,.110],[.52,.161,.108],[.66,.153,.104],[.735,.144,.094],[.756,.136,.087]],.055);
@@ -306,6 +310,11 @@ export function makePerson(id,colors){
     }
     actor.visible=true;
   });
-  return {actor,body,ready,head:headPivot,arm,expression,legs(phase,amplitude=.18){legs.forEach((leg,i)=>leg.rotation.x=Math.sin(phase+i*Math.PI)*amplitude);},
+  return {actor,body,ready,head:headPivot,arm,expression,legs(phase,amplitude=.18){legs.forEach((leg,i)=>{
+      const step=phase+i*Math.PI;
+      const bend=Math.max(0,Math.cos(step))*amplitude*1.65;
+      leg.rotation.x=Math.sin(step)*amplitude-bend*.5;
+      knees[i].rotation.x=bend;
+    });},
     dispose(){ownedG.forEach(g=>g.dispose());ownedM.forEach(m=>m.dispose());ownedTextures.forEach(tex=>tex.dispose());}};
 }
