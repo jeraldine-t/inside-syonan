@@ -1,6 +1,9 @@
 """Bundle the exhibit into one Sites Worker with same-origin assets."""
 import base64
+import gzip
+import io
 import json
+from PIL import Image
 import mimetypes
 from pathlib import Path
 
@@ -9,12 +12,23 @@ assets = {}
 for path in sorted((root / 'public').rglob('*')):
     if path.is_file():
         url = '/' + path.relative_to(root / 'public').as_posix()
-        shell = {'/index.html','/app.js','/photo-visit.js','/photo-motion.js','/characters.js','/ration-card.js','/guide-language.js','/voice.js','/style.css','/assets/weather.js'}
+        shell = {'/index.html','/app.js','/photo-visit.js','/scene.js','/characters.js','/ration-card.js','/guide-language.js','/voice.js','/style.css','/assets/weather.js'}
         story = {'/assets/story/provisions.webp','/assets/story/hopscotch.webp','/assets/story/supper.webp'}
-        if url not in shell | story and not url.startswith(('/assets/photo/','/sounds/')):
-            continue  # Keep historical build inputs in Git without serving the 3D engine or film.
+        spatial = {f'/assets/{name}' for name in ('three.js','loader.js','geometry-utils.js','people.js','cast-skin.js','anatomical-cast.js','full-cast.js','household.js','street.js','neighbourhood.js','route.js','pantry.js','ration-card.jpg','kitchen.glb')}
+        if (url.startswith('/assets/photo/pano-') and path.stem not in {'pano-shelter','pano-newyear'}) or url.endswith(('lane-walk.webp','milk-last-drop.webp')) or (url not in shell | story | spatial and not url.startswith(('/assets/photo/','/assets/faces/','/sounds/'))):
+            continue
         mime = {'.js':'text/javascript','.wav':'audio/wav','.webp':'image/webp'}.get(path.suffix) or mimetypes.guess_type(path)[0] or 'application/octet-stream'
-        assets[url] = [mime, base64.b64encode(path.read_bytes()).decode('ascii')]
+        payload = path.read_bytes()
+        if url.startswith('/assets/faces/'):
+            with Image.open(path) as portrait:
+                portrait.thumbnail((768,768), Image.Resampling.LANCZOS)
+                stream = io.BytesIO()
+                portrait.save(stream, 'WEBP', quality=85, method=4)
+                payload, mime = stream.getvalue(), 'image/webp'
+        zipped = path.suffix in {'.js','.glb'}
+        if zipped:
+            payload = gzip.compress(payload, compresslevel=9, mtime=0)
+        assets[url] = [mime, base64.b64encode(payload).decode('ascii'), zipped]
 
 worker = (root / 'worker/index.js').read_text(encoding='utf-8').replace('export default', 'const api =', 1)
 character_rules = (root/'public/characters.js').read_text(encoding='utf-8').replace('export ', '')
@@ -34,6 +48,10 @@ export default {
       'x-content-type-options':'nosniff', 'cache-control':'private, no-cache'
     };
     const head=request.method==='HEAD';
+    if(entry[2]){
+      delete headers['content-length'];
+      return new Response(head?null:new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')),{headers});
+    }
     return new Response(head?null:bytes,{headers});
   }
 };

@@ -229,11 +229,11 @@ export function makeNeighbourhood(world,onFootsteps=()=>{}) {
     const stage=beat/.74-Math.floor(beat/.74);
     const jump=beat<3.7?Math.pow(Math.max(0,Math.sin(Math.PI*stage)),1.3):0;
     const along=beat<3.7?stepIndex+T.MathUtils.smoothstep(stage,0,.9):
-      4*(1-T.MathUtils.smoothstep(beat,4.0,5.78));
+      5*(1-T.MathUtils.smoothstep(beat,4.05,5.49));
     const runningBack=beat>=4.0;
-    hopper.actor.position.set(15.81+.352*along,-.106+.135*jump,-7.81+.08*Math.sin(stepIndex*1.71)*jump+(runningBack?.17:0));
-    hopper.actor.rotation.y=runningBack?-Math.PI/2:Math.PI/2;
-    if(runningBack)hopper.walk(beat*.92,.76,.44);else hopper.hop(jump,stage,reduced);
+    hopper.actor.position.set(15.81+.352*along,-.106+.135*jump,-7.81+.08*Math.sin(stepIndex*1.71)*jump+.17*T.MathUtils.smoothstep(beat,3.7,4.1)*(1-T.MathUtils.smoothstep(beat,5.36,5.85)));
+    hopper.actor.rotation.y=Math.PI/2+Math.PI*(T.MathUtils.smoothstep(beat,3.7,4.10)+T.MathUtils.smoothstep(beat,5.49,5.88));
+    if(runningBack)hopper.walk((5-along)*.352/.44,.76*T.MathUtils.smoothstep(beat,4.0,4.18)*(1-T.MathUtils.smoothstep(beat,5.35,5.52)),.44);else hopper.hop(jump,stage,reduced);
     hopper.arm(0,v(-.19,.98,.028),v(-.29,.94+.12*jump,.073));
     hopper.arm(1,v(.19,.98,.011),v(.28,.93+.10*jump,-.011));
     hopper.head.rotation.x=.17-.055*jump;
@@ -268,3 +268,4 @@ export function makeNeighbourhood(world,onFootsteps=()=>{}) {
   }
   return {step,dispose(){group.removeFromParent();actors.forEach(a=>a.dispose());geos.forEach(g=>g.dispose());mats.forEach(m=>m.dispose());}};
 }
+

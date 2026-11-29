@@ -13,7 +13,7 @@ Ask the AI guide why the household is mixing tapioca into the rice. Its answer d
 - Allow microphone access and say “Take me to the kitchen.” Ask to pick up the ration card, open the front door or walk to school. The route and the conversation share the same selected year.
 - Say “Zoom in” to look more closely. Use the on-screen route and object controls or navigate them with Tab and Enter. Inside the scene, use WASD to walk and the arrow keys to look around.
 - At school, say “Take me home” to watch supper being prepared. The Route menu also lets you return to the bedroom.
-- The one-minute demo navigates automatically with freshly generated GPT-Live narration and the visitor microphone off. In the main exhibit, you lead the conversation. Open 360° view to turn through a panoramic stop. Drag or zoom to inspect, use voice commands to focus on period objects, or follow markers and Go to… to visit another scene. Tap selected residents to speak with fictional characters. The images are modern historical illustrations, not archival photographs.
+- The one-minute demo navigates automatically with freshly generated GPT-Live narration and the visitor microphone off. In the main exhibit, you lead the conversation. Choose Walk in 3D to move between the house, school, gardens and shops. Drag to turn, use WASD or the touch steps, and tap to handle the ration card or inspect the supper table. Drag or zoom to inspect, use voice commands to focus on period objects, or follow markers and Go to… to visit another scene. Tap selected residents to speak with fictional characters. The images are modern historical illustrations, not archival photographs.
 
 ## Run locally
 
@@ -28,6 +28,6 @@ Open http://localhost:5173 or http://localhost:5173/demo. The photographic exhib
 
 ## How it works
 
-The exhibit uses an interactive network of photographic scenes, not linear video. The previous Blender/Three.js implementation remains in the repository as a reference but is not loaded or served by the active site. A same-origin Worker exchanges WebRTC session offers with OpenAI. A small set of client actions connects the conversation to movement, object inspection, the timeline context and the household’s supper.
+The exhibit uses an interactive network of photographic scenes, not linear video. Walk in 3D loads the same-origin Blender set and articulated Three.js cast on demand. A same-origin Worker exchanges WebRTC session offers with OpenAI. A small set of client actions connects the conversation to movement, object inspection, the timeline context and the household’s supper.
 
 The build notes identify the sources for each scene, date the pre-fall Katong memory separately, and explain which places, people, gestures and year-to-year changes were reconstructed. [Read the historical and production notes](model/BUILD-NOTES.md).

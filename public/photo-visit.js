@@ -1,14 +1,13 @@
-import {createPhotoMotion} from './photo-motion.js';
 const scene = (file, alt, focus, points = []) => ({file, alt, focus, points});
 const to = (x,y,key,label) => ({x,y,key,label,type:'route'});
 const see = (x,y,key,label) => ({x,y,key,label,type:'inspect'});
 const person = (x,y,key,label) => ({x,y,key,label,type:'person'});
 export const scenes = {
   bedroom:scene('bedroom.webp','A low wooden bed, woven mat and shuttered windows in a modest kampong bedroom.',[.57,.50],[to(.85,.58,'kitchen','Kitchen')]),
-  kitchen:scene('kitchen.webp','A timber kitchen with a rice jar, a bowl and an enamel flask.',[.54,.55],[see(.41,.43,'jar','Rice jar'),see(.64,.62,'bowl','Rice bowl'),see(.81,.48,'flask','Milk flask')]),
-  'kitchen-1943':scene('kitchen-1943.webp','Rice sits lower in the jar, with a little chopped tapioca in the bowl.',[.54,.55],[see(.41,.43,'jar','Rice jar'),see(.64,.62,'bowl','Rice bowl'),see(.81,.48,'flask','Milk flask')]),
-  'kitchen-1944':scene('kitchen-1944.webp','A much emptier rice jar, a small bowl of rice and tapioca, and one banknote.',[.56,.56],[see(.41,.43,'jar','Rice jar'),see(.64,.62,'bowl','Rice bowl'),see(.81,.48,'flask','Milk flask'),see(.55,.80,'note','Ten-dollar note')]),
-  'kitchen-late':scene('kitchen-late.webp','The same kitchen with a much lower rice supply, tapioca and occupation notes.',[.54,.55],[see(.41,.43,'jar','Rice jar'),see(.64,.62,'bowl','Rice bowl'),see(.81,.48,'flask','Milk flask'),see(.56,.82,'note','Ten-dollar note')]),
+  kitchen:scene('kitchen.webp','A timber kitchen with a rice jar, a bowl and kitchen utensils.',[.54,.55],[see(.41,.43,'jar','Rice jar'),see(.64,.62,'bowl','Rice bowl')]),
+  'kitchen-1943':scene('kitchen-1943.webp','Rice sits lower in the jar, with a little chopped tapioca in the bowl.',[.54,.55],[see(.41,.43,'jar','Rice jar'),see(.64,.62,'bowl','Rice bowl')]),
+  'kitchen-1944':scene('kitchen-1944.webp','A much emptier rice jar, a small bowl of rice and tapioca, and one banknote.',[.56,.56],[see(.41,.43,'jar','Rice jar'),see(.64,.62,'bowl','Rice bowl'),see(.55,.80,'note','Ten-dollar note')]),
+  'kitchen-late':scene('kitchen-late.webp','The same kitchen with a much lower rice supply, tapioca and occupation notes.',[.54,.55],[see(.41,.43,'jar','Rice jar'),see(.64,.62,'bowl','Rice bowl'),see(.56,.82,'note','Ten-dollar note')]),
   lane:scene('lane.webp','Neighbours sort provisions at a timber doorstep facing the shophouses and sheltered stalls of a reconstructed eastern Singapore street.',[.51,.54],[person(.32,.44,'lin','Lin Mei'),person(.50,.57,'amina','Amina'),to(.74,.46,'school','School'),to(.66,.62,'market','Provisions')]),
   school:scene('school.webp','Pupils work from slates in a timber classroom with daylight from the shutters.',[.50,.52],[person(.46,.39,'teacher','Teacher'),to(.80,.45,'garden','Garden path'),to(.22,.47,'home','Home for supper')]),
   market:scene('/assets/story/provisions.webp','At the provisions row, a neighbour pauses as a distant patrol approaches.',[.49,.48],[person(.32,.39,'trader','Provisions seller'),to(.74,.50,'patrol','See the patrol'),to(.58,.67,'garden','Garden path')]),
@@ -20,14 +19,13 @@ export const scenes = {
   meal:scene('meal.webp','A chipped enamel bowl containing the finished rice and finely chopped tapioca.',[.50,.57],[person(.48,.38,'householder','Householder'),to(.75,.68,'home','Back to supper')]),
   patrol:scene('/assets/story/provisions.webp','A patrol is visible farther down the 1942 provisions lane.',[.74,.49],[to(.60,.67,'market','Provisions row')]),
   newyear:scene('new-year.webp','A fictional household shares a little poached kampong chicken, rice and greens for Chinese New Year 1946.',[.52,.53],[person(.43,.37,'householder','Householder'),see(.49,.83,'chicken','Kampong chicken'),to(.77,.62,'home','Back to 1942–45')]),
-  'flask-inside':scene('milk-last-drop.webp','The open enamel flask viewed from above, with one small drop of milk at the bottom.',[.51,.52]),
   shelter:scene('shelter.webp','An enamel flask sits by a table leg in the shadow of a household shelter.',[.51,.55])
 };
 const imageUrl = file => file.startsWith('/') ? file : '/assets/photo/'+file;
 const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
 
 export function pictureFor({place,year=1942,homeSupper=false,shelter=false,flaskInside=false,meal=false,patrol=false,character=null}){
-  if(flaskInside)return 'flask-inside';
+  if(flaskInside)return 'shelter';
   if(shelter)return 'shelter';
   if(meal&&place==='kitchen')return 'meal';
   if(place==='market'&&patrol&&Math.round(year)===1942)return 'patrol';
@@ -42,15 +40,13 @@ export function pictureFor({place,year=1942,homeSupper=false,shelter=false,flask
 
 export function mountPhotoVisit(host,{onPoint,entry='bedroom'}={}){
   const img=host.querySelector(':scope > img'), pins=host.querySelector('.photo-pins'), pano=host.querySelector('.panorama');
-  const motion=createPhotoMotion(host,pins);
-  const syncMotion=()=>motion.pause(wide||host.classList.contains('photo-reduced'));
   const rings=Array.from(pano.querySelectorAll('img'));
   const baseFor=key=>key==='flask-inside'?'shelter':key==='meal'||key.startsWith('home')||key.startsWith('kitchen')?'kitchen':key==='patrol'||key.startsWith('market')?'market':key;
   let wide=false,yaw=0,vertical=0,panoReady='',panoRevision=0;
   const renderTurn=()=>{
     const measure=host.clientWidth, h=host.clientHeight;
     if(!measure||!h)return;
-    const width=Math.max(measure*3.9,h*2.06), height=width*.50;
+    const width=Math.max(measure*1.28,h*2), height=width*.50;
     const left=measure*.5-width*(((yaw%360)+360)%360/360),top=clamp((h-height)*.5+vertical,h-height,0);
     rings.forEach((el,i)=>{
       el.style.width=width+'px';el.style.height=height+'px';
@@ -60,7 +56,7 @@ export function mountPhotoVisit(host,{onPoint,entry='bedroom'}={}){
   };
   async function panorama(value=true){
     const token=++panoRevision;
-    if(!value){wide=false;pano.hidden=true;pins.hidden=false;host.classList.remove('photo-wide');syncMotion();return false;}
+    if(!value){wide=false;pano.hidden=true;pins.hidden=false;host.classList.remove('photo-wide');return false;}
     const key=baseFor(id);
     if(panoReady!==key){
       const path='/assets/photo/pano-'+key+'.webp';
@@ -71,7 +67,7 @@ export function mountPhotoVisit(host,{onPoint,entry='bedroom'}={}){
       rings.forEach(el=>el.src=path);panoReady=key;
     }
     if(!wide){yaw=180;vertical=0;}
-    wide=true;pano.hidden=false;pins.hidden=true;host.classList.add('photo-wide');syncMotion();renderTurn();return true;
+    wide=true;pano.hidden=false;pins.hidden=true;host.classList.add('photo-wide');renderTurn();return true;
   }
   async function turn(delta){
     if(!wide && !await panorama())return false;
@@ -96,7 +92,7 @@ export function mountPhotoVisit(host,{onPoint,entry='bedroom'}={}){
     const [fx,fy]=scenes[id].focus;
     const left=clamp(frameW*.5-width*fx+panX,frameW-width,0);
     const top=clamp(frameH*.48-height*fy+panY,frameH-height,0);
-    for(const el of [img,motion.canvas,pins]){
+    for(const el of [img,pins]){
       el.style.width=width+'px';el.style.height=height+'px';
       el.style.transform='translate3d('+left+'px,'+top+'px,0)';
     }
@@ -128,7 +124,7 @@ export function mountPhotoVisit(host,{onPoint,entry='bedroom'}={}){
       id=next;imageW=decoded.naturalWidth;imageH=decoded.naturalHeight;
       if(changed&&!keepView){zoom=1;panX=0;panY=0;}
       img.alt=scenes[id].alt;img.src=decoded.src;host.dataset.photo=id;
-      setPoints(scenes[id].points);layout();syncMotion();motion.show(id,decoded);
+      setPoints(scenes[id].points);layout();
       if(changed&&!host.classList.contains('photo-reduced')){
         img.getAnimations().forEach(a=>a.cancel());
         img.animate([{opacity:.78},{opacity:1}],{duration:170,easing:'ease-out'});
@@ -179,5 +175,5 @@ export function mountPhotoVisit(host,{onPoint,entry='bedroom'}={}){
     const scale=Math.max(frameW/imageW,frameH/imageH)*zoom;
     const [fx,fy]=scenes[id].focus;panX=(fx-x)*imageW*scale;panY=(fy-y)*imageH*scale;layout();
   }
-  return {show,zoomBy,nudge,panorama,turn,focusAt,at,isPanorama:()=>wide,setReduced(value){host.classList.toggle('photo-reduced',value);syncMotion();}};
+  return {show,zoomBy,nudge,panorama,turn,focusAt,at,isPanorama:()=>wide,setReduced(value){host.classList.toggle('photo-reduced',value);}};
 }

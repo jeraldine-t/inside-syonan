@@ -48,3 +48,5 @@ dialog{color-scheme:light;color:var(--ink);background:var(--paper);border:0;bord
 @media(max-width:620px){#held-card{bottom:clamp(190px,30vh,250px);right:12px;width:145px}#held-card strong{font-size:1.15rem;margin:2px 0 5px}}
 
 .figure-motion{position:absolute;left:0;top:0;transform-origin:top left;pointer-events:none;max-width:none}.figure-motion[hidden]{display:none}
+
+#walk-world{position:absolute;inset:0;width:100%;height:100%;touch-action:none}#walk-world[hidden],#steps[hidden],#scene[hidden]{display:none!important}

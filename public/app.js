@@ -6,6 +6,7 @@ const objects = {jar:'Rice jar',bowl:'Rice bowl',note:'Ten-dollar note',flask:'M
 const places = {bedroom:'Bedroom',kitchen:'Kitchen',lane:'Kampong lane',school:'School',market:'Provisions row',garden:'Garden path',newyear:'Chinese New Year'};
 const neighbors = {lin:'Lin Mei',amina:'Amina',ravi:'Ravi',clara:'Clara'};
 const actions = {bedroom:'bedroom',kitchen:'kitchen',door:'lane',school:'school',market:'market',garden:'garden',home:'kitchen',newyear:'newyear',card:null};
+let world, worldLoad, walking=false, walkRequest=0;
 let visit, guide, selected, mealTimer, character=null, patrolView=false, renderedMeal=false;
 let place = 'bedroom', pendingMeal = false, homeSupper = false;
 const nextActions = {
@@ -215,6 +216,7 @@ function describe(title, date = '') {
   $('object-name').textContent = title;
   $('object-date').textContent = date;
   $('object-date').hidden = !date;
+  $('handle-bowl').hidden=true;
   $('meal').hidden = true;
   $('shelter').hidden = true;
   $('flask-inside').hidden=true;
@@ -313,11 +315,44 @@ function completeAction(action) {
 
 }
 function syncPanorama(){
-  const active=visit?.isPanorama()===true;
-  $('panorama-toggle').setAttribute('aria-pressed',String(active));
-  $('panorama-toggle').textContent=active?'Front view':'360° view';
+  const active=walking||visit?.isPanorama();
+  $('panorama-toggle').setAttribute('aria-pressed',String(Boolean(active)));
+  $('panorama-toggle').textContent=active?'Front view':place==='newyear'||shelterView?'Look around':'Walk in 3D';
+}
+function exitWalk(){
+  ++walkRequest;world?.putBowl();
+  walking=false;world?.stopTravel();
+  $('walk-world').hidden=true;$('scene').hidden=false;$('steps').hidden=true;
+  $('panorama-toggle').disabled=false;syncPanorama();
+}
+async function enterWalk(){
+  const ticket=++walkRequest;
+  $('panorama-toggle').textContent='Opening 3D…';$('panorama-toggle').disabled=true;
+  try{
+    worldLoad??=import('./scene.js').then(({mountScene})=>mountScene($('walk-world'),{
+      onPlace(id){if(walking)showPlace(id);},
+      onArrive(action){if(walking)completeAction(action);},
+      onAction(action){if(walking&&action==='card')completeAction(action);},
+      onInspect(id){if(walking)select(id,false,false);},
+      onNeighbor(id){if(walking)meet(id);},
+      onError(){exitWalk();worldLoad=null;world=null;}
+    }));
+    const ready=await worldLoad;
+    if(ticket!==walkRequest)return;
+    world=ready;const destination=place;
+    world.setReducedMotion($('reduce').checked);world.setYear(year);world.setMeal(renderedMeal);
+    walking=true;$('walk-world').hidden=false;$('scene').hidden=true;$('steps').hidden=false;
+    if(world.place!==destination)world.action(destination==='lane'?'door':destination);
+    if(heldCard&&!world.holdingCard)world.action('card');
+    $('walk-world').focus({preventScroll:true});
+  }catch{
+    worldLoad=null;exitWalk();
+    $('scene-state').textContent='3D unavailable on this device. Use the scene markers to explore.';$('scene-state').hidden=false;
+  }finally{$('panorama-toggle').disabled=false;syncPanorama();}
 }
 async function turnView(amount,toggle=false){
+  if(walking){if(toggle)exitWalk();else world.lookBy(-amount*Math.PI/180,0);return;}
+  if(!shelterView&&place!=='newyear'){await enterWalk();if(walking&&amount)world.lookBy(-amount*Math.PI/180,0);return;}
   if(toggle&&visit.isPanorama())await visit.panorama(false);
   else if(amount)await visit.turn(amount);
   else await visit.panorama();
@@ -337,7 +372,7 @@ const details={
 };
 function inspectDetail(key){
   const detail=details[key];if(!detail)return false;
-  const [room,x,y,label]=detail;
+  const [room,x,y,label]=detail;exitWalk();
   if(room!==place)completeAction(room==='lane'?'door':room);
   describe(label);
   refreshPicture().then(()=>{if(place===room){visit.at(x,y,1.65);syncPanorama();}});
@@ -345,11 +380,16 @@ function inspectDetail(key){
 }
 function route(action) {
   if(Object.hasOwn(lookTurns,action)){turnView(lookTurns[action]);return true;}
+  if(action==='lift-bowl'||action==='put-bowl'){
+    if(!walking||place!=='kitchen')return false;
+    if(action==='lift-bowl'){if(!world.liftBowl())return false;}else world.putBowl();
+    select('bowl',true,false);return true;
+  }
   if(action==='show-meal'){if(place==='newyear')return route('chicken');showMeal();return true;}
   if(action==='flask-inside'){openFlask();return true;}
   if(action==='stamp-card')return stampCard();
   if(action==='newyear'){
-    if(!epilogueUnlocked){setYear(1945);}
+    exitWalk();if(!epilogueUnlocked){setYear(1945);}
     completeAction('newyear');return true;
   }
   if(action==='chicken'){
@@ -365,6 +405,7 @@ function route(action) {
   if(action.startsWith('detail:'))return inspectDetail(action.slice(7));
   if(action.startsWith('inspect:')){const id=action.slice(8);if(!Object.hasOwn(objects,id))return false;select(id,true,true);return true;}
   if(action==='patrol'){
+    exitWalk();
     if(Math.round(year)!==1942)return false;
     closeMenus();hideHint();
     if(place!=='market')completeAction('market');
@@ -372,30 +413,36 @@ function route(action) {
     describe('Patrol down the provisions lane','1942');return true;
   }
   if (Object.hasOwn(zoomActions,action)) {
+    if(walking)return world.action(action);
     visit?.zoomBy(action === 'zoom-reset' ? 0 : action === 'zoom-in' ? .20 : -.20);
     $('zoom-status').textContent = zoomActions[action];
     return true;
   }
   if (!Object.hasOwn(actions,action)) return false;
+  if(walking){if(action!=='card')world.putBowl();return world.action(action);}
   completeAction(action);return true;
 }
 function select(id,fromVoice = false,focusView = !fromVoice) {
   if (!Object.hasOwn(objects,id)) return;
+  if(id==='flask'&&!shelterView){openAirRaid();return;}
+  if(walking&&focusView)world.focus(id);
   if (id !== 'bowl' && mealRunning) stopMeal(false);
   if (id !== 'bowl') pendingMeal = false;
   stopCue();
   selected = id;
   hideHint();closeMenus();
   describe(objects[id],id === 'flask' ? 'Katong · Before the fall, early 1942' : '');
+  $('handle-bowl').hidden=id!=='bowl'||!walking;
+  $('handle-bowl').textContent=world?.bowlHeld?'Put down the bowl':'Pick up the bowl';
   $('meal').hidden = id !== 'bowl' || mealRunning;
   $('shelter').hidden = id !== 'flask';
-  $('flask-inside').hidden=id!=='flask';
+  $('flask-inside').hidden=true;
   $('flask-inside').textContent='Look inside the flask';
   $('warning').hidden = id !== 'flask';
   warningControl();
   $('sound-status').textContent = id === 'bowl' && revealed ? 'Rice with finely chopped tapioca.' : '';
   document.querySelectorAll('[data-id]').forEach(b => b.setAttribute('aria-pressed',String(b.dataset.id === id)));
-  if(place!=='kitchen') {leaveCharacter(false);homeSupper=false;renderedMeal=false;showPlace('kitchen');}
+  if(!walking&&place!=='kitchen') {leaveCharacter(false);homeSupper=false;renderedMeal=false;showPlace('kitchen');}
   if(id==='note'&&Math.round(year)<1944){
     $('sound-status').textContent='Notes on the table are visible in the 1944 and 1945 views.';
   }
@@ -455,6 +502,7 @@ function stopMeal(show) {
   clearInterval(mealTimer);
   mealRunning = false; mealAudio.pause(); mealAudio.currentTime = 0;
   soundCaption = ''; caption();
+  world?.setMeal(show);
   if (show) {revealed = true;renderedMeal=true;homeSupper=true;visit.panorama(false);updateNextAction();refreshPicture();}
   $('skip').hidden = true; $('kitchen-mute').hidden = true;
   $('meal').hidden = selected !== 'bowl';
@@ -481,7 +529,7 @@ function showMeal() {
   const tick = () => {
     const pos = mealAudio.currentTime;
     soundCaption = pos < 1.84 ? '[Chopping on a board]' : pos < 4.30 ? '[Water simmers]' : '[Bowl touches the table]';
-    if (pos >= 4.30 && !revealed) {revealed = true;renderedMeal=true;homeSupper=true;visit.panorama(false);updateNextAction();refreshPicture();$('sound-status').textContent='Finished dish: rice with finely chopped tapioca.';}
+    if (pos >= 4.30 && !revealed) {world?.setMeal(true);revealed = true;renderedMeal=true;homeSupper=true;visit.panorama(false);updateNextAction();refreshPicture();$('sound-status').textContent='Finished dish: rice with finely chopped tapioca.';}
     caption();
   };
   tick(); mealTimer = setInterval(tick,40);
@@ -492,37 +540,27 @@ $('warning').onclick = () => {
   if (currentCue?.name === 'warning') stopCue();
   else playCue('warning');
 };
-function openFlask(){
-  if(flaskInside){
-    flaskInside=false;refreshPicture();$('flask-inside').textContent='Look inside the flask';return;
-  }
-  const wasShelter=shelterView;
+function openFlask(){openAirRaid();}
+function openAirRaid(){
+  exitWalk();stopCue();
   if(place!=='kitchen')completeAction('kitchen');
-  leaveCharacter(false);select('flask',true,false);shelterView=wasShelter;
-  flaskInside=true;visit.panorama(false);refreshPicture();
-  $('flask-inside').textContent='Close the flask';
-  $('sound-status').textContent='One drop left in this imagined view. The oral history does not record the amount of milk.';
+  leaveCharacter(false);shelterView=true;select('flask',true,false);shelterView=true;
+  visit.panorama(false);refreshPicture();syncPanorama();
+  $('shelter').textContent='Return to the kitchen';
+  $('sound-status').textContent='Chu Shuen Choo recalled carrying her baby and a flask of milk downstairs to shelter under a table.';
   guide?.inspect('flask');
 }
-$('flask-inside').onclick=openFlask;
-function openAirRaid(){
-  unlockAudio();
-  if(place!=='kitchen')completeAction('kitchen');
-  leaveCharacter(false);select('flask',true,false);shelterView=true;visit.panorama(false);refreshPicture();
-  $('shelter').textContent='Return to the flask';
-  if(audioUnlocked&&!roomMuted)playCue('warning');
-}
-$('shelter').onclick = () => {
-  if(!shelterView){openAirRaid();return;}
-  shelterView=false;flaskInside=false;stopCue();refreshPicture();$('shelter').textContent='Look under the table';
-};
-$('memory-toggle').onclick=()=>openAirRaid();
+$('shelter').onclick=()=>{stopCue();shelterView=false;selected=null;$('focus-info').hidden=true;refreshPicture();syncPanorama();};
+$('memory-toggle').onclick=openAirRaid;
+document.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>world?.move(b.dataset.step,.43));
 $('panorama-toggle').onclick=()=>turnView(0,true);
 $('speaker-return').onclick=()=>leaveCharacter();
+$('handle-bowl').onclick=()=>route(world?.bowlHeld?'put-bowl':'lift-bowl');
 $('meal').onclick = showMeal;
 $('skip').onclick = () => stopMeal(true);
 $('captions').onchange = caption;
 function syncMotion() {
+  world?.setReducedMotion($('reduce').checked);
   visit?.setReduced($('reduce').checked);
   if ($('reduce').checked && mealRunning) stopMeal(true);
 }
@@ -562,7 +600,7 @@ function stampCard(){
 }
 $('card-stamp').onclick=()=>place==='market'?stampCard():route('market');
 $('card-stow').onclick=()=>{
-  heldCard=false;delete $('viewport').dataset.heldCard;$('held-card').hidden=true;
+  world?.stowCard();heldCard=false;delete $('viewport').dataset.heldCard;$('held-card').hidden=true;
 };
 function paintYearState(){
   const current=Math.round(year);
@@ -572,6 +610,7 @@ function setYear(value) {
   if(place==='newyear')completeAction('kitchen');
   const previous = Math.round(year);
   year = Math.max(1942,Math.min(1945,Number(value)));
+  world?.setYear(year);
   const current = Math.round(year);
   $('timeline').value = String(year);
   $('timeline').style.setProperty('--progress',((year-1942)/3*100)+'%');

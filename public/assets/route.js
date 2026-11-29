@@ -206,7 +206,7 @@ export function makeRoute(world,camera,model,cardMap) {
     }
     return Math.abs(previous-opening)>.008;
   }
-  return {room,openDoor,takeCard,setYear,setWeather(value){wet=value;setLight();},frame,door,card,held,
+  return {room,openDoor,takeCard,stowCard(){carrying=false;lift=0;held.visible=false;card.visible=true;},setYear,setWeather(value){wet=value;setLight();},frame,door,card,held,
     get isOpen(){return doorOpen;},get isCarrying(){return carrying;},
     dispose(){pantry.dispose();held.removeFromParent();room.removeFromParent();ownedGeometry.forEach(g=>g.dispose());ownedMats.forEach(m=>m.dispose());cardMap?.dispose();}
   };

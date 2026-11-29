@@ -62,6 +62,8 @@ export function requestedAction(utterance) {
   if (/^(?:look|turn|face)(?: all the way)? (?:around|behind(?: me| us| you)?|backwards|back)(?: around)?$/.test(view)) return /\b(behind|back)/.test(view)?'look-behind':'look-around';
   if (/^(?:show me|see|open)(?: the)? (?:360(?: degree)? view|panorama)$/.test(view)) return 'look-around';
   if (/^(?:go|switch|talk|speak)(?: back)? to (?:the )?(?:ai )?guide$/.test(view)) return 'guide';
+  if(/^(?:pick up|lift|hold) (?:this |the |my )?(?:rice )?bowl$/.test(view))return 'lift-bowl';
+  if(/^(?:put down|set down|put back) (?:this |the |my )?(?:rice )?bowl$/.test(view))return 'put-bowl';
   const talk=/^(?:talk (?:to|with)|speak (?:to|with)|let me talk to)(?: the)? (householder|woman cooking|cook|lin mei|amina|trader|provisions seller|teacher|gardener)$/.exec(view);
   if(talk)return 'talk:'+({'woman cooking':'householder',cook:'householder','lin mei':'lin','provisions seller':'trader'}[talk[1]]||talk[1]);
   if(/^(?:visit|open|go to|show me|take me to) (?:the )?(?:1946|chinese new year|new year|postwar epilogue)(?: bonus| scene| epilogue)?$/.test(view))return 'newyear';

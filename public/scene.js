@@ -80,7 +80,7 @@ export async function mountScene(host, { onInspect = () => {}, onError = () => {
     mesh.receiveShadow = true;
     const map = mesh.material.map;
     if (map) map.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
-    if (id === 'flask')flaskParts.push([mesh,mesh.position.clone()]);
+    if (id === 'flask'){mesh.visible=false;flaskParts.push([mesh,mesh.position.clone()]);}
     if (id === 'meal') {
       mesh.visible = false;
       mealMeshes.push(mesh);
@@ -95,6 +95,34 @@ export async function mountScene(host, { onInspect = () => {}, onError = () => {
   const neighbourhood=makeNeighbourhood(world,onNeighbourhoodSound);const street=makeStreet(world);street.setYear(1942);
   const household = makeHousehold(world);
   await household.ready;
+  // Reparent the actual tableware so its contents and painted rim travel together.
+  const heldBowl=new THREE.Group();
+  camera.add(heldBowl);
+  const bowlParts=[];
+  function putBowl(){
+    for(const {part,parent,matrix} of bowlParts){
+      parent.add(part);
+      matrix.decompose(part.position,part.quaternion,part.scale);
+    }
+    bowlParts.length=0;
+    renderer.shadowMap.needsUpdate=true;schedule();
+  }
+  function liftBowl(){
+    if(place!=='kitchen'||bowlParts.length)return false;
+    const parts=selectable.filter(part=>part.userData.objectId==='bowl');
+    const bounds=new THREE.Box3();
+    world.updateMatrixWorld(true);
+    for(const part of parts)if(part.visible)bounds.expandByObject(part);
+    const center=bounds.getCenter(new THREE.Vector3());
+    for(const part of parts){
+      bowlParts.push({part,parent:part.parent,matrix:part.matrix.clone()});
+      const original=part.matrixWorld.clone();
+      heldBowl.add(part);original.decompose(part.position,part.quaternion,part.scale);
+      part.position.sub(center);
+    }
+    heldBowl.position.set(.07,-.085,-.40);heldBowl.rotation.set(.29,-.20,-.015);
+    renderer.shadowMap.needsUpdate=true;schedule();return true;
+  }
   const route=makeRoute(world,camera,model,cardMap);
   const timeline = makeTimeLapse(model,sun,ambient,bounce,household);
   timeline.setYear(1942);
@@ -113,7 +141,7 @@ export async function mountScene(host, { onInspect = () => {}, onError = () => {
   function setRasterSize(width,height){
     // Render the 3D surface at a sustainable size. DOM labels and controls keep
     // their native device resolution.
-    const ceiling=Math.min(window.devicePixelRatio||1,1.65,Math.sqrt(1250000/(width*height)));
+    const ceiling=Math.min(window.devicePixelRatio||1,1.65,Math.sqrt(2400000/(width*height)));
     renderer.setPixelRatio(Math.max(.33,ceiling*rasterScale));
     renderer.setSize(width,height,false);
   }
@@ -122,8 +150,8 @@ export async function mountScene(host, { onInspect = () => {}, onError = () => {
     if(elapsed>.105){
       slowFrames++;
       fastSeconds=0;
-      if(slowFrames>=3 && rasterScale>.44){
-        rasterScale=Math.max(.44,rasterScale*.72);slowFrames=0;
+      if(slowFrames>=3 && rasterScale>.82){
+        rasterScale=Math.max(.82,rasterScale*.90);slowFrames=0;
         setRasterSize(canvas.clientWidth||1,canvas.clientHeight||1);
       }
     }else{
@@ -165,7 +193,7 @@ export async function mountScene(host, { onInspect = () => {}, onError = () => {
   function leaveShelter(){
     if(!shelterView)return;
     shelterView=false;
-    for(const [mesh,origin] of flaskParts)mesh.position.copy(origin);
+    for(const [mesh,origin] of flaskParts){mesh.visible=false;mesh.position.copy(origin); }
     household.meshes.visible=true;route.held.visible=route.isCarrying;
     renderer.shadowMap.needsUpdate=true;
   }
@@ -177,7 +205,7 @@ export async function mountScene(host, { onInspect = () => {}, onError = () => {
     stopTravel();waking=false;shelterView=true;
     // The separately dated memory uses one simple cut. The same enamel flask
     // now rests by a table leg; a later ration card is outside this memory.
-    for(const [mesh,origin] of flaskParts)mesh.position.copy(origin).add(new THREE.Vector3(.16,-.721,-.085));
+    for(const [mesh,origin] of flaskParts){mesh.visible=true;mesh.position.copy(origin).add(new THREE.Vector3(.16,-.721,-.085));}
     household.meshes.visible=false;route.held.visible=false;
     pos.set(-.17,.28,.70);gaze.set(.37,.21,-.31);
     wantedPos.copy(pos);wantedGaze.copy(gaze);wantedFov=fov=71;yaw=pitch=0;
@@ -243,7 +271,7 @@ export async function mountScene(host, { onInspect = () => {}, onError = () => {
     if(trip.pause>0){
       trip.pause-=dt;wantedGaze.set(.94,1.22,-2.71);return;
     }
-    let budget=reduced?Infinity:dt*3.0;
+    let budget=reduced?Infinity:dt*1.65;
     while(trip.points.length && budget>0){
       const next=trip.points[0],dx=next.x-walker.x,dz=next.z-walker.z;
       const distance=Math.hypot(dx,dz);
@@ -456,7 +484,7 @@ export async function mountScene(host, { onInspect = () => {}, onError = () => {
   const weatherTimer=setInterval(()=>{if(reduced && active && !document.hidden)schedule();},300);
   resize();wake();
   return {
-    focus,move,lookBy:look,wake,action,peekShelter,inspectNeighbor,stopTravel,
+    putBowl,liftBowl,get bowlHeld(){return bowlParts.length>0;},stowCard(){route.stowCard();schedule();},focus,move,lookBy:look,wake,action,peekShelter,inspectNeighbor,stopTravel,
     get place(){return place;},get holdingCard(){return route.isCarrying;},
     setYear(year){currentYear=year;street.setYear(year);route.setYear(year);timeline.setYear(year);renderer.shadowMap.needsUpdate=true;schedule();},
     setMeal(show) {
